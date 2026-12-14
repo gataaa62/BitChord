@@ -34,7 +34,9 @@ import com.music.bitchord.data.spotify.SPOTIFY_PAGE_PREFIX
 import com.music.bitchord.data.spotify.SpotifyImporter
 import com.music.bitchord.data.spotify.SpotifyLibrary
 import com.music.bitchord.data.spotify.SpotifyTrack
+import com.music.bitchord.data.lyrics.CustomLyricsStore
 import com.music.bitchord.data.lyrics.EmbeddedLyrics
+import com.music.bitchord.data.lyrics.ProviderLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
 import com.music.bitchord.data.lyrics.LyricsSource
@@ -371,6 +373,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _lyricsChecked = MutableStateFlow(false)
     val lyricsChecked: StateFlow<Boolean> = _lyricsChecked.asStateFlow()
 
+    /** Raw custom lyrics pasted for the playing track, if any. */
+    private val _customLyricsText = MutableStateFlow<String?>(null)
+    val customLyricsText: StateFlow<String?> = _customLyricsText.asStateFlow()
+
+    /** Whether the custom-lyrics editor is open for the playing track. */
+    private val _showCustomLyricsEditor = MutableStateFlow(false)
+    val showCustomLyricsEditor: StateFlow<Boolean> = _showCustomLyricsEditor.asStateFlow()
+
     private var lyricsJob: Job? = null
     private val manualLyricsJobs = mutableMapOf<LyricsSource, Job>()
 
@@ -443,6 +453,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val generation = lyricsGeneration
         currentLyricsRequest = LyricsRequest(videoId, title, artist, durationMs, album)
         selectedLyricsSource = null
+        // The listener's own lyrics for this track beat every database:
+        // they pasted them because the databases were wrong or empty.
+        val custom = CustomLyricsStore.get(getApplication(), videoId)
+        _customLyricsText.value = custom
+        if (custom != null) {
+            val parsed = ProviderLyrics.parse(custom)
+            if (!parsed.isNullOrEmpty()) {
+                _lyricsProviderStates.value =
+                    LyricsSource.entries.associateWith {
+                        if (it == LyricsSource.CUSTOM) {
+                            LyricsProviderState.FOUND
+                        } else {
+                            LyricsProviderState.NOT_FETCHED
+                        }
+                    }
+                _lyrics.value = parsed
+                _lyricsSource.value = LyricsSource.CUSTOM
+                _lyricsChecked.value = true
+                return
+            }
+        }
         manualLyricsJobs.values.forEach(Job::cancel)
         manualLyricsJobs.clear()
         lyricsProviderResults.clear()
@@ -516,6 +547,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
      * from memory; misses are inert; only an untouched provider goes online.
      */
     fun selectLyricsProvider(source: LyricsSource) {
+        if (source == LyricsSource.CUSTOM) {
+            // Selecting Custom is how the editor is reached; if lyrics are
+            // already pasted they are showing, and the editor is where they
+            // are changed or removed.
+            _showCustomLyricsEditor.value = true
+            return
+        }
         val request = currentLyricsRequest ?: return
         when (_lyricsProviderStates.value[source]) {
             LyricsProviderState.FOUND -> {
@@ -600,6 +638,48 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         _lyrics.value = result.lines
         _lyricsSource.value = result.source
         _lyricsChecked.value = true
+    }
+
+    fun dismissCustomLyricsEditor() {
+        _showCustomLyricsEditor.value = false
+    }
+
+    /** Saves pasted lyrics for the playing track and shows them at once. */
+    fun saveCustomLyrics(text: String) {
+        val request = currentLyricsRequest ?: return
+        val trimmed = text.trim()
+        _showCustomLyricsEditor.value = false
+        if (trimmed.isEmpty()) {
+            deleteCustomLyrics()
+            return
+        }
+        CustomLyricsStore.put(getApplication(), request.videoId, trimmed)
+        _customLyricsText.value = trimmed
+        ProviderLyrics.parse(trimmed)?.takeIf { it.isNotEmpty() }?.let { parsed ->
+            lyricsJob?.cancel()
+            selectedLyricsSource = LyricsSource.CUSTOM
+            _lyrics.value = parsed
+            _lyricsSource.value = LyricsSource.CUSTOM
+            _lyricsChecked.value = true
+            _lyricsProviderStates.update {
+                it + (LyricsSource.CUSTOM to LyricsProviderState.FOUND)
+            }
+        }
+    }
+
+    /** Removes the pasted lyrics and re-runs the ordinary lookup. */
+    fun deleteCustomLyrics() {
+        val request = currentLyricsRequest ?: return
+        _showCustomLyricsEditor.value = false
+        CustomLyricsStore.remove(getApplication(), request.videoId)
+        _customLyricsText.value = null
+        if (_lyricsSource.value == LyricsSource.CUSTOM) {
+            lyricsFor = null
+            loadLyrics(
+                request.videoId, request.title, request.artist,
+                request.durationMs, request.album,
+            )
+        }
     }
 
     private val _account = MutableStateFlow<Account?>(null)

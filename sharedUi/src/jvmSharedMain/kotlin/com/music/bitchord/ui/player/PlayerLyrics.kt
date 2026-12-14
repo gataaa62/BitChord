@@ -115,7 +115,11 @@ import org.jetbrains.compose.resources.stringArrayResource
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -807,6 +811,43 @@ private const val SAME_CLOCK_NANOS = 250_000_000L
  * it belongs to, which is the part that reads as light coming off a carried
  * note rather than a drop shadow sitting under the line.
  */
+
+/**
+ * [line]'s text with its `tts:color` spans applied, or null when the line
+ * carries no colour of its own. Per-syllable colours win over the word's,
+ * the word's over the line's. The dim copy mixes each colour toward black
+ * rather than fading it, so a pale colour stays its own hue while unsung.
+ */
+private fun coloredText(line: LyricLine, dim: Boolean): AnnotatedString? {
+    if (!line.hasColor) return null
+    fun shade(argb: Long): Color {
+        val full = Color(argb.toInt())
+        return if (dim) lerp(Color.Black, full, 0.5f) else full
+    }
+    return buildAnnotatedString {
+        append(line.text)
+        line.colorArgb?.let { addStyle(SpanStyle(color = shade(it)), 0, line.text.length) }
+        line.words.forEachIndexed { index, word ->
+            val span = line.wordSpans.getOrNull(index) ?: return@forEachIndexed
+            word.colorArgb?.let {
+                addStyle(
+                    SpanStyle(color = shade(it)),
+                    span.first.coerceIn(0, line.text.length),
+                    (span.last + 1).coerceIn(0, line.text.length),
+                )
+            }
+            word.syllables.forEach { syllable ->
+                val argb = syllable.colorArgb ?: return@forEach
+                addStyle(
+                    SpanStyle(color = shade(argb)),
+                    (span.first + syllable.startChar).coerceIn(0, line.text.length),
+                    (span.first + syllable.endChar).coerceIn(0, line.text.length),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun SweptLyricLine(
     line: LyricLine,
@@ -836,6 +877,13 @@ private fun SweptLyricLine(
     // rather than allocated per frame: a held word is seven letters at the
     // outside, but this runs on every frame of every line that has one.
     val growth = remember { CharGrowth() }
+
+    // tts:color, where the document carried it: the lit copy in the colour
+    // itself, the dim copy in that colour mixed toward black so the hue
+    // survives being unsung. Null for ordinary lyrics, which draw exactly
+    // as they always have.
+    val litColored = remember(line) { coloredText(line, dim = false) }
+    val dimColored = remember(line) { coloredText(line, dim = true) }
 
     // Where this line is in its own animation — not started, moving, or done —
     // which changes three times a line rather than sixty times a second. The
@@ -934,7 +982,7 @@ private fun SweptLyricLine(
         contentAlignment = if (right) AbsoluteAlignment.TopRight else AbsoluteAlignment.TopLeft,
     ) {
         Text(
-            text = line.text,
+            text = dimColored ?: AnnotatedString(line.text),
             style = style,
             color = color.copy(alpha = dimAlpha),
             maxLines = maxLines,
@@ -949,7 +997,7 @@ private fun SweptLyricLine(
                 Modifier.graphicsLayer { alpha = glowAlpha }
             }
             Text(
-                text = line.text,
+                text = litColored ?: AnnotatedString(line.text),
                 style = style,
                 color = color,
                 maxLines = maxLines,
@@ -980,7 +1028,7 @@ private fun SweptLyricLine(
             )
         }
         Text(
-            text = line.text,
+            text = litColored ?: AnnotatedString(line.text),
             style = style,
             color = color,
             maxLines = maxLines,
@@ -2680,8 +2728,11 @@ private fun PanelVoice(
             label = "lyricLit",
         )
         var layout by remember(line.text) { mutableStateOf<TextLayoutResult?>(null) }
+        val colored = remember(line, lit < 0.99f) {
+            coloredText(line, dim = lit < 0.99f)
+        }
         Text(
-            text = line.text,
+            text = colored ?: AnnotatedString(line.text),
             style = lyricStyle,
             color = Color.White.copy(alpha = lit),
             onTextLayout = { layout = it },

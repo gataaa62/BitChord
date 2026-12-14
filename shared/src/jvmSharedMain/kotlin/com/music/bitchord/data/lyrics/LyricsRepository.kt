@@ -106,7 +106,9 @@ object LyricsRepository {
     ): Result? = coroutineScope {
         val sequence = (order + LyricsSource.offered)
             .distinct()
-            .filter { it in sources && !it.hidden }
+            // CUSTOM is the listener's own pasted lyrics, served by the
+            // caller from local storage before this race ever runs.
+            .filter { it in sources && !it.hidden && it != LyricsSource.CUSTOM }
 
         // Every source but [SimpMusicLyrics] is asked for a name, and
         // YouTube's is not the name anyone catalogued. Cleaned once, here,
@@ -227,6 +229,9 @@ object LyricsRepository {
             LyricsSource.KUGOU -> KuGou.lyrics(title, artist, durationMs, album)
             LyricsSource.MEGALOBIZ -> Megalobiz.lyrics(title, artist)
             LyricsSource.GENIUS -> Genius.lyrics(title, artist)
+            LyricsSource.LRCHUB2 -> LrcHub2.lyrics(title, artist, durationMs, album)
+            LyricsSource.NET_EASE -> NetEase.lyrics(title, artist, durationMs, album)
+            LyricsSource.CUSTOM -> null
         }
         // An instrumental's "pure music, please enjoy" is no lyrics, whoever relays it.
         return found?.takeUnless(KuGou::isInstrumentalNotice)

@@ -40,6 +40,11 @@ enum class LyricsSource(
     // [LRC_RED] is ahead of all of them: it is where [BINI_LYRICS] gets its
     // documents now, so asking it directly is the same Apple timing without
     // the middleman, and it is the one a dead mirror can't take down with it.
+    CUSTOM(
+        label = "Custom lyrics",
+        detail = "Pasted by you for this track; always wins",
+        wordSynced = true,
+    ),
     LRC_RED(
         label = "lrc.red",
         detail = "Apple timings by recording, syllable by syllable",
@@ -76,6 +81,11 @@ enum class LyricsSource(
         detail = "Contributed by listeners, so it has what nobody licensed",
         wordSynced = true,
     ),
+    LRCHUB2(
+        label = "LRCHub2",
+        detail = "Community word timings, strong on Japanese tracks",
+        wordSynced = true,
+    ),
     YOUTUBE_TRANSCRIPT(
         label = "YouTube captions",
         detail = "Timed captions matched to the exact playing video",
@@ -96,6 +106,11 @@ enum class LyricsSource(
         label = "KuGou",
         detail = "Whole lines, strong outside the English catalogue",
         wordSynced = false,
+    ),
+    NET_EASE(
+        label = "NetEase",
+        detail = "Word timings where they exist, strong on Japanese and Chinese tracks",
+        wordSynced = true,
     ),
     LRCLIB(
         label = "LRCLIB",

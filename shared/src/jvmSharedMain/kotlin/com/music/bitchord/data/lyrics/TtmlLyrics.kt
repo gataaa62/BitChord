@@ -143,7 +143,8 @@ object TtmlLyrics {
     private fun lineFrom(paragraph: Element): LyricLine? {
         val pieces = mutableListOf<Piece>()
         val backingPieces = mutableListOf<Piece>()
-        collect(paragraph, pieces, backingPieces)
+        val paragraphColor = color(paragraph.qualified("tts:color"))
+        collect(paragraph, pieces, backingPieces, paragraphColor)
         val words = mergeIntoWords(pieces)
         val backing = mergeIntoWords(backingPieces).takeIf { it.isNotEmpty() }?.let {
             LyricLine(
@@ -164,7 +165,7 @@ object TtmlLyrics {
             // The paragraph's own end is the only thing that says when the
             // singing stops, so carry it — a break can't be found without it.
             val end = time(paragraph.getAttribute("end"))?.takeIf { it > begin }
-            return LyricLine(timeMs = begin, text = text, sungUntilMs = end)
+            return LyricLine(timeMs = begin, text = text, sungUntilMs = end, colorArgb = paragraphColor)
         }
 
         // Prefer the paragraph's own stamp: Apple sets it a hair before the
@@ -176,6 +177,7 @@ object TtmlLyrics {
             text = words.joinToString(" ") { it.text },
             words = words,
             background = backing,
+            colorArgb = paragraphColor,
         )
     }
 
@@ -188,7 +190,12 @@ object TtmlLyrics {
      * Spans marked [BACKGROUND_ROLE] and everything under them go to
      * [backing] instead of [out], which is what keeps the two voices apart.
      */
-    private fun collect(node: Node, out: MutableList<Piece>, backing: MutableList<Piece>) {
+    private fun collect(
+        node: Node,
+        out: MutableList<Piece>,
+        backing: MutableList<Piece>,
+        inheritedColor: Long? = null,
+    ) {
         val children = node.childNodes
         for (i in 0 until children.length) {
             when (val child = children.item(i)) {
@@ -199,12 +206,16 @@ object TtmlLyrics {
                     // switches for the whole of that subtree — whether the
                     // span holds its own syllables or is a single timed leaf.
                     val sink = if (role == BACKGROUND_ROLE) backing else out
+                    // tts:color inherits: a colour on an outer span (or the
+                    // paragraph) covers everything under it that does not
+                    // name its own.
+                    val ownColor = color(child.qualified("tts:color")) ?: inheritedColor
                     val begin = time(child.getAttribute("begin"))
                     val end = time(child.getAttribute("end"))
                     if (begin != null && end != null && !hasTimedChild(child)) {
-                        sink += Piece.Timed(child.textContent.orEmpty(), begin, end)
+                        sink += Piece.Timed(child.textContent.orEmpty(), begin, end, ownColor)
                     } else {
-                        collect(child, sink, backing)
+                        collect(child, sink, backing, ownColor)
                     }
                 }
                 else -> if (child.nodeType == Node.TEXT_NODE) {
@@ -237,6 +248,7 @@ object TtmlLyrics {
         val syllables = mutableListOf<LyricSyllable>()
         var start = 0L
         var end = 0L
+        var wordColor: Long? = null
         // Untimed text is punctuation hanging off a span, or a line that was
         // never word-timed at all. Either way it can't carry a word of its
         // own — a word needs a span to get its timing from.
@@ -246,10 +258,15 @@ object TtmlLyrics {
             val text = current.toString().trim()
             current.setLength(0)
             if (text.isNotEmpty() && timed) {
-                words += LyricWord(start, end, text, LyricSyllable.normalized(syllables, text.length))
+                words += LyricWord(
+                    start, end, text,
+                    LyricSyllable.normalized(syllables, text.length),
+                    colorArgb = wordColor,
+                )
             }
             syllables.clear()
             timed = false
+            wordColor = null
         }
 
         pieces.forEach { piece ->
@@ -266,9 +283,13 @@ object TtmlLyrics {
                     // Leading whitespace closes off whatever came before it.
                     if (piece.text.first().isWhitespace()) flush()
                     if (current.isEmpty()) start = piece.start
+                    if (wordColor == null) wordColor = piece.colorArgb
                     val from = current.length
                     current.append(piece.text.trim())
-                    syllables += LyricSyllable(piece.start, piece.end, from, current.length)
+                    syllables += LyricSyllable(
+                        piece.start, piece.end, from, current.length,
+                        colorArgb = piece.colorArgb,
+                    )
                     end = piece.end
                     timed = true
                     if (piece.text.last().isWhitespace()) flush()
@@ -301,8 +322,57 @@ object TtmlLyrics {
         return (seconds * 1000).toLong()
     }
 
+    /**
+     * A `tts:color` value as ARGB: `#RGB`, `#RGBA`, `#RRGGBB`, `#RRGGBBAA`,
+     * `rgb()`/`rgba()`, or one of the basic colour names. Anything else is
+     * no colour at all rather than a guess.
+     */
+    fun color(value: String?): Long? {
+        val raw = value?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return null
+        NAMED_COLORS[raw]?.let { return it }
+        if (raw.startsWith("#")) {
+            val hex = raw.drop(1)
+            if (hex.any { it !in '0'..'9' && it !in 'a'..'f' }) return null
+            fun pair(at: Int) = hex.substring(at, at + 2).toLong(16)
+            fun single(at: Int) = hex[at].digitToInt(16).let { (it * 16 + it).toLong() }
+            return when (hex.length) {
+                3 -> 0xFF000000L or (single(0) shl 16) or (single(1) shl 8) or single(2)
+                4 -> (single(3) shl 24) or (single(0) shl 16) or (single(1) shl 8) or single(2)
+                6 -> 0xFF000000L or hex.toLong(16)
+                8 -> (pair(6) shl 24) or (pair(0) shl 16) or (pair(2) shl 8) or pair(4)
+                else -> null
+            }
+        }
+        val rgb = RGB.matchEntire(raw) ?: return null
+        val r = rgb.groupValues[1].toLongOrNull()?.coerceIn(0, 255) ?: return null
+        val g = rgb.groupValues[2].toLongOrNull()?.coerceIn(0, 255) ?: return null
+        val b = rgb.groupValues[3].toLongOrNull()?.coerceIn(0, 255) ?: return null
+        val a = rgb.groupValues[4].toDoubleOrNull()
+            ?.let { (it.coerceIn(0.0, 1.0) * 255).toLong() } ?: 255L
+        return (a shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    private val RGB = Regex(
+        """rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([0-9.]+)\s*)?\)""",
+    )
+
+    private val NAMED_COLORS = mapOf(
+        "black" to 0xFF000000L, "white" to 0xFFFFFFFFL, "red" to 0xFFFF0000L,
+        "green" to 0xFF008000L, "blue" to 0xFF0000FFL, "yellow" to 0xFFFFFF00L,
+        "cyan" to 0xFF00FFFFL, "magenta" to 0xFFFF00FFL, "orange" to 0xFFFFA500L,
+        "pink" to 0xFFFFC0CBL, "purple" to 0xFF800080L, "gray" to 0xFF808080L,
+        "grey" to 0xFF808080L, "lime" to 0xFF00FF00L, "teal" to 0xFF008080L,
+        "navy" to 0xFF000080L, "maroon" to 0xFF800000L, "olive" to 0xFF808000L,
+        "aqua" to 0xFF00FFFFL, "fuchsia" to 0xFFFF00FFL, "silver" to 0xFFC0C0C0L,
+    )
+
     private sealed interface Piece {
         data class Text(val text: String) : Piece
-        data class Timed(val text: String, val start: Long, val end: Long) : Piece
+        data class Timed(
+            val text: String,
+            val start: Long,
+            val end: Long,
+            val colorArgb: Long? = null,
+        ) : Piece
     }
 }

@@ -319,6 +319,7 @@ import com.music.bitchord.ui.components.topBarHeight
 import com.music.bitchord.ui.components.AppLanguageDialog
 import com.music.bitchord.ui.components.TranslationLanguageDialog
 import com.music.bitchord.ui.components.HomeLayoutDialog
+import com.music.bitchord.ui.components.CustomLyricsDialog
 import com.music.bitchord.ui.components.LyricsSourcesDialog
 import com.music.bitchord.ui.components.ServerEditorHost
 import com.music.bitchord.ui.components.UpdateAvailableDialog
@@ -1015,6 +1016,8 @@ private fun BitChordApp(
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsChecked by viewModel.lyricsChecked.collectAsStateWithLifecycle()
     val lyricsProviderStates by viewModel.lyricsProviderStates.collectAsStateWithLifecycle()
+    val customLyricsText by viewModel.customLyricsText.collectAsStateWithLifecycle()
+    val showCustomLyricsEditor by viewModel.showCustomLyricsEditor.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val searchSuggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val searchLoadingMore by viewModel.searchLoadingMore.collectAsStateWithLifecycle()
@@ -5906,6 +5909,15 @@ private fun BitChordApp(
             LyricsSourcesDialog(
                 hazeState = hazeState,
                 onDismiss = { showLyricsSources = false },
+            )
+        }
+
+        if (showCustomLyricsEditor) {
+            CustomLyricsDialog(
+                initialText = customLyricsText,
+                onSave = viewModel::saveCustomLyrics,
+                onDelete = viewModel::deleteCustomLyrics,
+                onDismiss = viewModel::dismissCustomLyricsEditor,
             )
         }
 

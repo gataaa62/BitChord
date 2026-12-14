@@ -18,6 +18,8 @@ data class LyricWord(
     val endMs: Long,
     val text: String,
     val syllables: List<LyricSyllable> = emptyList(),
+    /** `tts:color` from the source document, as ARGB; null for ordinary lyrics. */
+    val colorArgb: Long? = null,
 ) {
     /**
      * How many of [text]'s characters have been sung at [positionMs], as a
@@ -66,6 +68,7 @@ data class LyricWord(
                 endMs = it.endMs,
                 startChar = (moved[it.startChar] - lead).coerceAtLeast(0),
                 endChar = (moved[it.endChar] - lead).coerceAtMost(trimmed.length),
+                colorArgb = it.colorArgb,
             )
         }
         return copy(text = trimmed, syllables = LyricSyllable.normalized(parts, trimmed.length))
@@ -81,6 +84,8 @@ data class LyricSyllable(
     val endMs: Long,
     val startChar: Int,
     val endChar: Int,
+    /** `tts:color` from the source document, as ARGB; null for ordinary lyrics. */
+    val colorArgb: Long? = null,
 ) {
     companion object {
         /**
@@ -104,6 +109,7 @@ data class LyricSyllable(
                     endMs = maxOf(part.startMs, part.endMs),
                     startChar = if (index == 0) 0 else part.startChar,
                     endChar = usable.getOrNull(index + 1)?.startChar ?: length,
+                    colorArgb = part.colorArgb,
                 )
             }
         }
@@ -151,7 +157,15 @@ data class LyricLine(
     val alignment: LyricAlignment = LyricAlignment.Start,
     /** Display-only translation: drive its sweep and bloom from the original vocal. */
     val timingSource: LyricLine? = null,
+    /** Whole-line `tts:color` as ARGB, for lines whose words carry none of their own. */
+    val colorArgb: Long? = null,
 ) {
+    /** Whether anything on this line asked to be drawn in its own colour. */
+    val hasColor: Boolean
+        get() = colorArgb != null || words.any { word ->
+            word.colorArgb != null || word.syllables.any { it.colorArgb != null }
+        }
+
     val isGap: Boolean get() = text.isEmpty()
 
     val isWordSynced: Boolean get() = words.isNotEmpty()
