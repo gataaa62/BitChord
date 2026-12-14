@@ -1165,9 +1165,12 @@ fun NowPlayingScreen(
     val canvasCover = remember(canvas?.url) { mutableFloatStateOf(if (promotedCanvas?.incomingReady == true) 1f else 0f) }
     // What the main player stands on — see [PlayerTheme].
     val playerTheme by PlayerSettings.playerTheme.collectAsStateWithLifecycle()
+    // The LRCHub2 player's look — see [PlayerTheme.LRCHUB2]. Read once here
+    // and threaded through the layout choices below.
+    val lrchub2Theme = playerTheme == PlayerTheme.LRCHUB2
     // Both meshes follow a playing clip's colours. The blurred still cover has
     // nothing to re-tint, and each read is a GPU readback.
-    val tintsOffClip = playerTheme != PlayerTheme.SIMPLE
+    val tintsOffClip = playerTheme != PlayerTheme.SIMPLE && !lrchub2Theme
     // How often those colours are re-read — see CanvasArtworkPlayer's
     // refreshFrameEveryMs.
     val meshRefreshMs = MESH_REFRESH_MS.takeIf { tintsOffClip }
@@ -1196,7 +1199,13 @@ fun NowPlayingScreen(
         if (!queueOpen || controlsLocked) queueSelection.clear()
     }
     var lyricsOpen by remember {
-        mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
+        // Under the LRCHub2 theme the lyrics are the player, so it opens on
+        // them unless the queue was where the listener left it. The sleeve
+        // is still one tap on the header thumbnail away.
+        mutableStateOf(
+            restoredPlayerScreen == LastPlayerScreen.LYRICS ||
+                (lrchub2Theme && restoredPlayerScreen != LastPlayerScreen.QUEUE),
+        )
     }
     val queueSlide = remember { mutableFloatStateOf(0f) }
     // Expensive, song-scoped preparation is deliberately staggered. The small
@@ -1224,7 +1233,10 @@ fun NowPlayingScreen(
     LaunchedEffect(queueOpen) { if (!queueOpen) queueScrolling = false }
     val panelScrolling = lyricsScrolling || queueScrolling
     var lyricsControlsOpen by remember {
-        mutableStateOf(restoredPlayerScreen == LastPlayerScreen.LYRICS)
+        mutableStateOf(
+            restoredPlayerScreen == LastPlayerScreen.LYRICS ||
+                (lrchub2Theme && restoredPlayerScreen != LastPlayerScreen.QUEUE),
+        )
     }
     val karaokeFeature by PlayerSettings.karaokeFeature.collectAsStateWithLifecycle()
     // Each tap or slide on Karaoke's controls, which restarts the wait before they hide.
@@ -2051,7 +2063,7 @@ fun NowPlayingScreen(
         artPx = ART_PX,
         seed = blurSeed,
         currentSelectionOnly = ambient.direct != null,
-        prepare = playerTheme == PlayerTheme.SIMPLE || landscape || tabletArtworkBackdrop ||
+        prepare = playerTheme == PlayerTheme.SIMPLE || lrchub2Theme || landscape || tabletArtworkBackdrop ||
             lyricsOpen || queueOpen || playerPrewarmStage >= 1,
     )
     val blurMix = ambient.mixFor(blurSeed != null)
@@ -2696,6 +2708,7 @@ fun NowPlayingScreen(
                                     onPickLine = lyricPicker.pick,
                                     onTogglePick = lyricPicker.toggle,
                                     centerFocus = true,
+                                    lrchub2Style = lrchub2Theme,
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
@@ -2835,6 +2848,24 @@ fun NowPlayingScreen(
                         Modifier
                             .then(if (!frostOff) Modifier.hazeSource(queueHaze, zIndex = -1f) else Modifier)
                             .graphicsLayer { alpha = fullArtworkBackdropAlpha },
+                    )
+                }
+
+                if (lrchub2Theme) {
+                    // The LRCHub2 player's shade over its blurred thumbnail:
+                    // darker at the top and foot, near-clear through the
+                    // middle where the words sit.
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Black.copy(alpha = 0.42f),
+                                    0.3f to Color.Black.copy(alpha = 0.18f),
+                                    0.7f to Color.Black.copy(alpha = 0.25f),
+                                    1f to Color.Black.copy(alpha = 0.55f),
+                                ),
+                            ),
                     )
                 }
 
@@ -4208,7 +4239,7 @@ fun NowPlayingScreen(
                                     // operation. Animating fontSize forced both marquee
                                     // texts through shaping and measurement every frame.
                                     .graphicsLayer {
-                                        val scale = 1f - 0.2f * p()
+                                        val scale = if (lrchub2Theme) 1f - 0.03f * p() else 1f - 0.2f * p()
                                         scaleX = scale
                                         scaleY = scale
                                         transformOrigin = TransformOrigin(0f, 0.5f)
@@ -4237,12 +4268,17 @@ fun NowPlayingScreen(
                                     // Stagger each block's artist only if its own title crawls.
                                     var titleOverflowing by remember { mutableStateOf(false) }
                                     val scrolling = scrolls()
-                                    val artistColor = chromeWhite(0.55f)
+                                    val artistColor = chromeWhite(if (lrchub2Theme) 0.72f else 0.55f)
                                     Column {
                                         MarqueeText(
                                             text = song.title,
                                             style = MaterialTheme.typography.titleLarge.copy(
-                                                fontSize = 20.sp,
+                                                fontSize = if (lrchub2Theme) 16.5.sp else 20.sp,
+                                                fontWeight = if (lrchub2Theme) {
+                                                    FontWeight.Bold
+                                                } else {
+                                                    MaterialTheme.typography.titleLarge.fontWeight
+                                                },
                                             ),
                                             color = Color.White,
                                             enabled = scrolling,
@@ -4264,8 +4300,8 @@ fun NowPlayingScreen(
                                                 artistCredits(song.artist, song.artists, song.artistId)
                                             },
                                             style = MaterialTheme.typography.titleLarge.copy(
-                                                fontWeight = FontWeight.W500,
-                                                fontSize = 20.sp,
+                                                fontWeight = if (lrchub2Theme) FontWeight.Normal else FontWeight.W500,
+                                                fontSize = if (lrchub2Theme) 13.sp else 20.sp,
                                             ),
                                             color = artistColor,
                                             enabled = scrolling,
@@ -4393,6 +4429,7 @@ fun NowPlayingScreen(
                                         picked = lyricPicker.picks,
                                         onPickLine = lyricPicker.pick,
                                         onTogglePick = lyricPicker.toggle,
+                                        lrchub2Style = lrchub2Theme,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }

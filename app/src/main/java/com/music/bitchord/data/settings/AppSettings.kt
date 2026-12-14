@@ -734,7 +734,9 @@ object AppSettings {
     /**
      * What the main player stands on below the artwork.
      *
-     * [PlayerTheme.DEFAULT] because that is the look people asked to have back,
+     * [PlayerTheme.LRCHUB2] — the LRCHub2 player's look — unless a theme
+     * was already picked, which is kept. [PlayerTheme.DEFAULT] is the look
+     * people asked to have back,
      * and because the alternatives each give something up: see
      * [ArtworkMesh][com.music.bitchord.ui.player.ArtworkMesh] for what
      * [PlayerTheme.LEGACY]'s quantiser does to a cover that is nine-tenths black
@@ -743,7 +745,7 @@ object AppSettings {
      * its cost (blobs that drift are a full-screen blur redrawn while they move,
      * where a mesh is drawn once per track and then composited).
      */
-    val playerTheme = MutableStateFlow(PlayerTheme.DEFAULT)
+    val playerTheme = MutableStateFlow(PlayerTheme.LRCHUB2)
 
     /** Restores the expanded player to the surface the listener left open. */
     val lastPlayerScreen = MutableStateFlow(LastPlayerScreen.MAIN)
@@ -1330,7 +1332,7 @@ object AppSettings {
         playerTheme.value = runCatching {
             PlayerTheme.valueOf(prefs.getString(KEY_PLAYER_THEME, null).orEmpty())
         }.getOrElse {
-            if (prefs.getBoolean(KEY_LEGACY_MESH_GRADIENT, false)) PlayerTheme.LEGACY else PlayerTheme.DEFAULT
+            if (prefs.getBoolean(KEY_LEGACY_MESH_GRADIENT, false)) PlayerTheme.LEGACY else PlayerTheme.LRCHUB2
         }
         lastPlayerScreen.value = runCatching {
             LastPlayerScreen.valueOf(

@@ -37,6 +37,14 @@ enum class PlayerTheme {
 
     /** The cover blurred across the whole screen, as the lyrics and queue are. */
     SIMPLE,
+
+    /**
+     * The LRCHub2 player's look: the cover blurred and darkened across the
+     * whole screen, a small thumbnail-and-title header, the lyrics taking
+     * the screen, and a thin white seek bar over bare transport glyphs.
+     * The player opens on the lyrics under this theme.
+     */
+    LRCHUB2,
 }
 
 /** The surface that was last open inside the expanded player. */

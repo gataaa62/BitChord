@@ -284,6 +284,14 @@ private val BACKING_FONT_SIZE = 23.sp
 private val BACKING_LINE_HEIGHT = 29.sp
 private const val BACKING_ALPHA = 0.72f
 
+/** The LRCHub2 player's answering voice: 0.56em of the 34sp lead line. */
+private val LRCHUB2_BACKING_FONT_SIZE = 19.sp
+private val LRCHUB2_BACKING_LINE_HEIGHT = 24.sp
+private const val LRCHUB2_BACKING_ALPHA = 0.55f
+
+/** Its playing line stands 1.13x over the rest; the rest is held back. */
+private const val LRCHUB2_INACTIVE_SCALE = 0.885f
+
 /**
  * How the answering voice comes and goes; see [revealBacking]. am-lyrics opens
  * its backing line over about 400 ms and folds it away over 450.
@@ -1875,6 +1883,12 @@ internal fun LyricsPanel(
      * read from its top edge leaves most of the screen below the words.
      */
     centerFocus: Boolean = false,
+    /**
+     * The LRCHub2 player's lyric styling: no distance blur, sung lines held
+     * at 52% and upcoming lines at 32%, the playing line a step larger than
+     * the rest, and the answering voice small under its line.
+     */
+    lrchub2Style: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val panelPlaying = isPlaying && active
@@ -2143,8 +2157,8 @@ internal fun LyricsPanel(
                 40.dp - GLOW_ROOM
             },
             bottom = with(LocalDensity.current) { viewportHeight.toDp() } * 0.8f,
-            start = PLAYER_GUTTER - GLOW_ROOM,
-            end = PLAYER_GUTTER - GLOW_ROOM,
+            start = (if (lrchub2Style) 26.dp else PLAYER_GUTTER) - GLOW_ROOM,
+            end = (if (lrchub2Style) 26.dp else PLAYER_GUTTER) - GLOW_ROOM,
         ),
         verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
@@ -2198,7 +2212,7 @@ internal fun LyricsPanel(
             val step = distance.coerceAtMost(falloff.lastIndex)
             val blur by animateDpAsState(
                 targetValue = when {
-                    !isSynced || reduceDynamicBlur || !lyricsBlur || browsing || isActive -> 0.dp
+                    !isSynced || lrchub2Style || reduceDynamicBlur || !lyricsBlur || browsing || isActive -> 0.dp
                     else -> LINE_FALLOFF_BLUR[step.coerceAtMost(LINE_FALLOFF_BLUR.lastIndex)]
                 },
                 animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
@@ -2208,6 +2222,9 @@ internal fun LyricsPanel(
                 targetValue = when {
                     !isSynced -> 0.95f
                     isActive -> 1f
+                    // The LRCHub2 player keeps what was sung readable and
+                    // what is coming quiet, flat either side of the line.
+                    lrchub2Style && !browsing -> if (offset < 0) 0.52f else 0.32f
                     // Reading by hand is not following along: the stack flattens
                     // to one brightness so no row is being pointed at.
                     browsing -> BROWSING_ALPHA
@@ -2306,8 +2323,8 @@ internal fun LyricsPanel(
                 val style = if (isSynced) {
                     MaterialTheme.typography.headlineLarge.copy(
                         fontSize = 34.sp,
-                        lineHeight = 41.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        lineHeight = if (lrchub2Style) 44.sp else 41.sp,
+                        fontWeight = if (lrchub2Style) FontWeight.Bold else FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 } else {
@@ -2341,6 +2358,7 @@ internal fun LyricsPanel(
                     targetValue = when {
                         pressed -> PRESSED_SCALE
                         isActive -> 1f
+                        lrchub2Style -> LRCHUB2_INACTIVE_SCALE
                         else -> INACTIVE_SCALE
                     },
                     animationSpec = tween(
@@ -2558,8 +2576,8 @@ internal fun LyricsPanel(
                                 line = backing.withoutBracketPunctuation(),
                                 clock = clock,
                                 style = voiceStyle(style.copy(
-                                    fontSize = BACKING_FONT_SIZE,
-                                    lineHeight = BACKING_LINE_HEIGHT,
+                                    fontSize = if (lrchub2Style) LRCHUB2_BACKING_FONT_SIZE else BACKING_FONT_SIZE,
+                                    lineHeight = if (lrchub2Style) LRCHUB2_BACKING_LINE_HEIGHT else BACKING_LINE_HEIGHT,
                                 ), backing.text, alignEnd, duet),
                                 isActive = isActive,
                                 sung = sung,
@@ -2580,7 +2598,9 @@ internal fun LyricsPanel(
                                     // the gap, which leaves the two voices closer
                                     // to each other than to the rows either side.
                                     .padding(start = GLOW_ROOM, end = GLOW_ROOM, bottom = GLOW_ROOM)
-                                    .graphicsLayer { alpha = BACKING_ALPHA },
+                                    .graphicsLayer {
+                                        alpha = if (lrchub2Style) LRCHUB2_BACKING_ALPHA else BACKING_ALPHA
+                                    },
                             )
                             sub?.background
                                 ?.takeIf { it.text.differsFrom(backing.text) }

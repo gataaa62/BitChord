@@ -138,6 +138,7 @@ import com.music.bitchord.data.NerdStats
 import com.music.bitchord.data.listentogether.PartyMember
 import com.music.bitchord.data.settings.TrackAnalysisState
 import com.music.bitchord.data.settings.AudioQuality
+import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.playback.AutoMixVisualPhase
 import java.util.Locale
@@ -235,6 +236,7 @@ internal fun PlayerScrubber(
     centerLabel: @Composable BoxScope.() -> Unit = {},
 ) {
     val shown = shown()
+    val lrchub2Theme = PlayerSettings.playerTheme.collectAsStateWithLifecycle().value == PlayerTheme.LRCHUB2
     val showTotalDuration by PlayerSettings.showTotalDuration.collectAsStateWithLifecycle()
     val totalDuration = durationMs.takeIf { it > 0L }
     // Held as a State and read only inside the bar's draw: the blend republishes
@@ -255,9 +257,14 @@ internal fun PlayerScrubber(
             mixing = mixing,
             mixPulse = mixPulse,
             transitionWindow = transitionWindow,
-            vibrant = ink != null,
-            activeColor = ink?.active ?: Color.White.copy(alpha = 0.92f),
-            inactiveColor = ink?.inactive ?: Color.White.copy(alpha = 0.26f),
+            vibrant = ink != null && !lrchub2Theme,
+            // The LRCHub2 player's bar is plain white on a 28% white track.
+            activeColor = if (lrchub2Theme) Color.White else ink?.active ?: Color.White.copy(alpha = 0.92f),
+            inactiveColor = if (lrchub2Theme) {
+                Color.White.copy(alpha = 0.28f)
+            } else {
+                ink?.inactive ?: Color.White.copy(alpha = 0.26f)
+            },
             markerColor = ink?.marker ?: Color.White.copy(alpha = 0.5f),
         )
         Box(
@@ -270,7 +277,13 @@ internal fun PlayerScrubber(
             // Dodged like the bottom row's glyphs — see [SCRUBBER_LABELS_DODGED].
             val chrome = LocalPlayerChrome.current
             val dodged = chrome && SCRUBBER_LABELS_DODGED
-            val timeColor = if (dodged) brightRowInk() else chromeWhite(0.55f)
+            val timeColor = if (lrchub2Theme) {
+                Color.White.copy(alpha = 0.75f)
+            } else if (dodged) {
+                brightRowInk()
+            } else {
+                chromeWhite(0.55f)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -279,7 +292,11 @@ internal fun PlayerScrubber(
             ) {
                 Text(
                     text = formatTime((shown * durationMs).toLong()),
-                    style = MaterialTheme.typography.labelMedium,
+                    style = if (lrchub2Theme) {
+                        MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
+                    } else {
+                        MaterialTheme.typography.labelMedium
+                    },
                     color = timeColor,
                 )
                 Text(
@@ -288,7 +305,11 @@ internal fun PlayerScrubber(
                     } else {
                         "-" + formatTime(durationMs - (shown * durationMs).toLong())
                     },
-                    style = MaterialTheme.typography.labelMedium,
+                    style = if (lrchub2Theme) {
+                        MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
+                    } else {
+                        MaterialTheme.typography.labelMedium
+                    },
                     color = timeColor,
                 )
             }
@@ -663,9 +684,18 @@ internal fun TransportRow(
     compact: Boolean = false,
     animationsActive: Boolean = true,
 ) {
-    val playSize = if (compact) 58.dp else 74.dp
+    val lrchub2Theme = PlayerSettings.playerTheme.collectAsStateWithLifecycle().value == PlayerTheme.LRCHUB2
+    val playSize = when {
+        compact -> 58.dp
+        lrchub2Theme -> 54.dp
+        else -> 74.dp
+    }
     val playTouch = if (compact) 76.dp else 92.dp
-    val skipSize = if (compact) 44.dp else PLAYER_SKIP_ICON_SIZE
+    val skipSize = when {
+        compact -> 44.dp
+        lrchub2Theme -> 40.dp
+        else -> PLAYER_SKIP_ICON_SIZE
+    }
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
     val previousMotion = rememberPlayerSkipMotion(active = animationsActive, reduceMotion = reduceAnimation)
     val nextMotion = rememberPlayerSkipMotion(active = animationsActive, reduceMotion = reduceAnimation)
@@ -745,6 +775,7 @@ internal fun VolumeRow(
     onValueChangeFinished: () -> Unit,
 ) {
     val chrome = LocalPlayerChrome.current
+    val lrchub2Theme = PlayerSettings.playerTheme.collectAsStateWithLifecycle().value == PlayerTheme.LRCHUB2
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
@@ -764,9 +795,13 @@ internal fun VolumeRow(
             idleHeight = 6.dp,
             activeHeight = 10.dp,
             modifier = Modifier.weight(1f),
-            vibrant = ink != null,
-            activeColor = ink?.active ?: Color.White.copy(alpha = 0.92f),
-            inactiveColor = ink?.inactive ?: Color.White.copy(alpha = 0.26f),
+            vibrant = ink != null && !lrchub2Theme,
+            activeColor = if (lrchub2Theme) Color.White else ink?.active ?: Color.White.copy(alpha = 0.92f),
+            inactiveColor = if (lrchub2Theme) {
+                Color.White.copy(alpha = 0.28f)
+            } else {
+                ink?.inactive ?: Color.White.copy(alpha = 0.26f)
+            },
         )
         Spacer(Modifier.width(10.dp))
         Icon(
