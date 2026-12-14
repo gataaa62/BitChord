@@ -47,6 +47,18 @@ enum class PlayerTheme {
     LRCHUB2,
 }
 
+/** Where a music video's picture sits in the [PlayerTheme.LRCHUB2] lyrics screen. */
+enum class LrcHub2VideoMode {
+    /** A 16:9 box at the top, the lyrics flowing under it. */
+    TOP,
+
+    /** The whole screen behind the lyrics, darkened so the words read. */
+    BACKGROUND,
+
+    /** No picture: the blurred cover and the full-screen lyrics. */
+    OFF,
+}
+
 /** The surface that was last open inside the expanded player. */
 enum class LastPlayerScreen {
     MAIN,

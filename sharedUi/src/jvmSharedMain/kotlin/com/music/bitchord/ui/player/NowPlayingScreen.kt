@@ -169,6 +169,7 @@ import com.music.bitchord.data.canvas.CanvasSource
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.settings.LastPlayerScreen
+import com.music.bitchord.data.settings.LrcHub2VideoMode
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.PlaybackSourceType
@@ -1168,6 +1169,9 @@ fun NowPlayingScreen(
     // The LRCHub2 player's look — see [PlayerTheme.LRCHUB2]. Read once here
     // and threaded through the layout choices below.
     val lrchub2Theme = playerTheme == PlayerTheme.LRCHUB2
+    // Where a music video's picture sits in that theme's lyrics screen:
+    // a box at the top, the whole screen behind the words, or nowhere.
+    val lrchub2VideoMode by PlayerSettings.lrchub2VideoMode.collectAsStateWithLifecycle()
     // Both meshes follow a playing clip's colours. The blurred still cover has
     // nothing to re-tint, and each read is a GPU readback.
     val tintsOffClip = playerTheme != PlayerTheme.SIMPLE && !lrchub2Theme
@@ -2851,19 +2855,42 @@ fun NowPlayingScreen(
                     )
                 }
 
+                // The LRCHub2 background-video mode: the picture takes the
+                // whole screen behind the lyrics, cropped to fill it. The
+                // same surface the sleeve card uses, only bigger — the
+                // engine holds it to the audio's clock either way. Mounted
+                // once the sleeve has collapsed past half, so it never
+                // fights the card's own surface for the one decoder.
+                if (lrchub2Theme && videoMode && !queueOpen && !queueDragging &&
+                    lrchub2VideoMode == LrcHub2VideoMode.BACKGROUND
+                ) {
+                    WhileShown({ collapsePastHalf && !docking() }) {
+                        MusicVideoSurface(
+                            videoId = song.videoId,
+                            fit = false,
+                            onRenderedChanged = { videoRendered = it },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+
                 if (lrchub2Theme) {
                     // The LRCHub2 player's shade over its blurred thumbnail:
                     // darker at the top and foot, near-clear through the
-                    // middle where the words sit.
+                    // middle where the words sit. Over a background video it
+                    // stands heavier through the middle too, so the words
+                    // read against a bright frame.
+                    val overVideo = videoMode && lyricsOpen &&
+                        lrchub2VideoMode == LrcHub2VideoMode.BACKGROUND
                     Box(
                         Modifier
                             .fillMaxSize()
                             .background(
                                 Brush.verticalGradient(
-                                    0f to Color.Black.copy(alpha = 0.42f),
-                                    0.3f to Color.Black.copy(alpha = 0.18f),
-                                    0.7f to Color.Black.copy(alpha = 0.25f),
-                                    1f to Color.Black.copy(alpha = 0.55f),
+                                    0f to Color.Black.copy(alpha = if (overVideo) 0.55f else 0.42f),
+                                    0.3f to Color.Black.copy(alpha = if (overVideo) 0.38f else 0.18f),
+                                    0.7f to Color.Black.copy(alpha = if (overVideo) 0.42f else 0.25f),
+                                    1f to Color.Black.copy(alpha = if (overVideo) 0.65f else 0.55f),
                                 ),
                             ),
                     )
@@ -4191,6 +4218,46 @@ fun NowPlayingScreen(
                         }
 
 
+                        // The LRCHub2 top-video mode: a 16:9 box under the
+                        // header, the lyrics flowing beneath it — the
+                        // LRCHub2 player's own layout. The header stays:
+                        // unlike an embedded player's, this picture carries
+                        // no title of its own, and the thumbnail is still
+                        // the way back to the sleeve. Mounted past the
+                        // collapse's half, like the background surface, so
+                        // the card's surface has let go of the decoder.
+                        if (lrchub2Theme && videoMode && !queueOpen && !queueDragging &&
+                            lrchub2VideoMode == LrcHub2VideoMode.TOP
+                        ) {
+                            WhileShown({ collapsePastHalf && !docking() }) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .offset(y = HEADER_HEIGHT + 10.dp)
+                                        .fillMaxWidth()
+                                        .height(maxWidth * (9f / 16f))
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.Black),
+                                ) {
+                                    if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
+                                    MusicVideoSurface(
+                                        videoId = song.videoId,
+                                        fit = true,
+                                        onRenderedChanged = { videoRendered = it },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    VideoCornerControls(
+                                        fullscreen = false,
+                                        onToggleFullscreen = enterFullscreen,
+                                        onOpenQuality = { showVideoQuality = true },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(8.dp),
+                                    )
+                                }
+                            }
+                        }
+
                         // ---- Title + menu ----
                         Row(
                             modifier = Modifier
@@ -4393,7 +4460,17 @@ fun NowPlayingScreen(
                                     reduceMotion = lyricsTranslation.reduceMotion,
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .padding(top = HEADER_HEIGHT)
+                                        .padding(
+                                            top = HEADER_HEIGHT + (
+                                                if (lrchub2Theme && videoMode && lyricsOpen &&
+                                                    lrchub2VideoMode == LrcHub2VideoMode.TOP
+                                                ) {
+                                                    maxWidth * (9f / 16f) + 18.dp
+                                                } else {
+                                                    0.dp
+                                                }
+                                                ),
+                                        )
                                         // Keep the prepared list measured but completely
                                         // outside hit-testing/drawing until it is needed.
                                         .offset {
@@ -4474,6 +4551,43 @@ fun NowPlayingScreen(
                                         lyricsTranslation, lyrics, karaokeFeature, left = false,
                                         enabled = translateShown, onKaraokeTouch = { lyricsControlsTouches++ },
                                     )
+                                }
+                                // The LRCHub2 video-mode switch, riding the
+                                // controls' own fade like the toggles beside
+                                // it: top box, background, off, round again.
+                                // Only where there is a picture to place.
+                                if (lrchub2Theme && videoMode) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .padding(bottom = 8.dp)
+                                            .graphicsLayer { alpha = translateFade }
+                                            .clip(RoundedCornerShape(50))
+                                            .background(Color.Black.copy(alpha = 0.45f))
+                                            .clickable(enabled = translateShown) {
+                                                PlayerSettings.setLrcHub2VideoMode(
+                                                    when (lrchub2VideoMode) {
+                                                        LrcHub2VideoMode.TOP -> LrcHub2VideoMode.BACKGROUND
+                                                        LrcHub2VideoMode.BACKGROUND -> LrcHub2VideoMode.OFF
+                                                        LrcHub2VideoMode.OFF -> LrcHub2VideoMode.TOP
+                                                    },
+                                                )
+                                            }
+                                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                when (lrchub2VideoMode) {
+                                                    LrcHub2VideoMode.TOP -> Res.string.lrchub2_video_top
+                                                    LrcHub2VideoMode.BACKGROUND -> Res.string.lrchub2_video_background
+                                                    LrcHub2VideoMode.OFF -> Res.string.lrchub2_video_off
+                                                },
+                                            ),
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                        )
+                                    }
                                 }
                             }
                             // The bar arrives and leaves without a transition of its own:
@@ -4717,6 +4831,28 @@ fun NowPlayingScreen(
                             onPrevious = onPrevious,
                             onPlayPause = onPlayPause,
                             onNext = onNext,
+                            // The LRCHub2 player's transport: ten seconds
+                            // either way on a tap, the track skip kept on
+                            // a long press. The seek is the player's own,
+                            // the same one a lyric line tap uses.
+                            onSeekBack10 = if (lrchub2Theme && !controlsLocked) {
+                                { onSeek((position.positionMs - 10_000L).coerceAtLeast(0L)) }
+                            } else {
+                                null
+                            },
+                            onSeekForward10 = if (lrchub2Theme && !controlsLocked) {
+                                {
+                                    onSeek(
+                                        if (durationMs > 0L) {
+                                            minOf(position.positionMs + 10_000L, durationMs)
+                                        } else {
+                                            position.positionMs + 10_000L
+                                        },
+                                    )
+                                }
+                            } else {
+                                null
+                            },
                             animationsActive = !lyricPicker.picking &&
                                 (!lyricsOpen || lyricsControlsOpen) &&
                                 (!queueOpen || queueControlsOpen) &&

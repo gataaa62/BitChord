@@ -12,6 +12,7 @@ import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.settings.LastPlayerScreen
+import com.music.bitchord.data.settings.LrcHub2VideoMode
 import com.music.bitchord.data.settings.PlayerTheme
 import com.music.bitchord.data.settings.SmartAnalysis
 import com.music.bitchord.data.settings.MixBlend
@@ -280,6 +281,7 @@ interface PlayerSettingsSource {
     val hideStatusBar: StateFlow<Boolean>
     val lastPlayerScreen: StateFlow<LastPlayerScreen>
     val playerTheme: StateFlow<PlayerTheme>
+    val lrchub2VideoMode: StateFlow<LrcHub2VideoMode>
     val lyricsBlur: StateFlow<Boolean>
     val lyricsOffsetMs: StateFlow<Int>
     val lyricsSourceOrder: StateFlow<List<LyricsSource>>
@@ -336,6 +338,7 @@ interface PlayerSettingsSource {
     val karaokeUnsupported: StateFlow<Boolean>
 
     fun setLastPlayerScreen(value: LastPlayerScreen)
+    fun setLrcHub2VideoMode(value: LrcHub2VideoMode)
     fun setLyricsOffsetMs(value: Int)
     fun setKaraokeEnabled(on: Boolean)
     fun setKaraokeLevel(stem: KaraokeStem, value: Float)

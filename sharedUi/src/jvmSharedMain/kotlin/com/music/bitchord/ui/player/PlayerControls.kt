@@ -42,7 +42,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +60,7 @@ import androidx.compose.ui.draw.alpha
 import kotlinx.coroutines.delay
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -681,6 +684,13 @@ internal fun TransportRow(
     onPrevious: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    /**
+     * The LRCHub2 player's transport: when these are given, a tap on the
+     * skip glyphs seeks ten seconds and the track skip moves to a long
+     * press, with a small "10" under each glyph.
+     */
+    onSeekBack10: (() -> Unit)? = null,
+    onSeekForward10: (() -> Unit)? = null,
     compact: Boolean = false,
     animationsActive: Boolean = true,
 ) {
@@ -719,8 +729,10 @@ internal fun TransportRow(
             size = skipSize,
             touchSize = PLAYER_SKIP_TOUCH_SIZE,
             heightScale = PLAYER_SKIP_HEIGHT_SCALE,
-            onClick = onPrevious,
-            enabled = previousEnabled,
+            onClick = onSeekBack10 ?: onPrevious,
+            onLongClick = if (onSeekBack10 != null && previousEnabled) onPrevious else null,
+            bottomLabel = if (onSeekBack10 != null) "10" else null,
+            enabled = previousEnabled || onSeekBack10 != null,
             haptic = Haptic.SkipPrevious,
             skipMotion = previousMotion,
             skipPrevious = true,
@@ -752,8 +764,10 @@ internal fun TransportRow(
             size = skipSize,
             touchSize = PLAYER_SKIP_TOUCH_SIZE,
             heightScale = PLAYER_SKIP_HEIGHT_SCALE,
-            onClick = onNext,
-            enabled = nextEnabled,
+            onClick = onSeekForward10 ?: onNext,
+            onLongClick = if (onSeekForward10 != null && nextEnabled) onNext else null,
+            bottomLabel = if (onSeekForward10 != null) "10" else null,
+            enabled = nextEnabled || onSeekForward10 != null,
             haptic = Haptic.SkipNext,
             skipMotion = nextMotion,
         )
@@ -1310,12 +1324,17 @@ internal fun Modifier.glassRim(shape: Shape): Modifier = border(
  * glyphs like fast-forward and the queue list.
  */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun TransportGlyph(
     icon: DrawableResource,
     contentDescription: String,
     size: androidx.compose.ui.unit.Dp,
     touchSize: androidx.compose.ui.unit.Dp = size,
     onClick: () -> Unit,
+    /** Held instead of tapped — the track skip, when a tap seeks ten seconds. */
+    onLongClick: (() -> Unit)? = null,
+    /** A small caption under the glyph, the LRCHub2 transport's "10". */
+    bottomLabel: String? = null,
     enabled: Boolean = true,
     haptic: Haptic = Haptic.Tap,
     /** Vertical squash of the glyph alone; its width and touch box are untouched. */
@@ -1350,18 +1369,47 @@ private fun TransportGlyph(
                     diameter = PLAYER_PRESS_CIRCLE_DIAMETER,
                 ) else Modifier,
             )
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                enabled = enabled,
-            ) {
-                haptics.play(haptic)
-                skipMotion?.onTap()
-                playPauseMotion?.onTap()
-                onClick()
-            },
+            .then(
+                if (onLongClick != null) {
+                    val longClick = onLongClick
+                    Modifier.combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled,
+                        onLongClick = {
+                            haptics.play(haptic)
+                            longClick()
+                        },
+                        onClick = {
+                            haptics.play(haptic)
+                            skipMotion?.onTap()
+                            playPauseMotion?.onTap()
+                            onClick()
+                        },
+                    )
+                } else {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        enabled = enabled,
+                    ) {
+                        haptics.play(haptic)
+                        skipMotion?.onTap()
+                        playPauseMotion?.onTap()
+                        onClick()
+                    }
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
+        // The glyph rides a little high when it carries its caption, so
+        // the pair centres in the touch box as one.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(bottom = if (bottomLabel != null) 13.dp else 0.dp),
+            contentAlignment = Alignment.Center,
+        ) {
         if (skipMotion != null) {
             PlayerSkipGlyph(
                 motion = skipMotion,
@@ -1390,6 +1438,16 @@ private fun TransportGlyph(
                 modifier = Modifier
                     .size(size)
                     .then(if (heightScale != 1f) Modifier.graphicsLayer { scaleY = heightScale } else Modifier),
+            )
+        }
+        }
+        if (bottomLabel != null) {
+            Text(
+                text = bottomLabel,
+                color = Color.White.copy(alpha = alpha),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
     }

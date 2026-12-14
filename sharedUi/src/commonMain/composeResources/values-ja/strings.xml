@@ -223,4 +223,7 @@
     <string name="mixes_yours">あなたのミックス</string>
     <string name="mixes_none">まだミックスはありません。聴き続けると、YouTube Music があなた向けのミックスを作成します。</string>
     <string name="home_chip_empty">今はここに何もありません。</string>
+    <string name="lrchub2_video_top">動画: 上部</string>
+    <string name="lrchub2_video_background">動画: 背景</string>
+    <string name="lrchub2_video_off">動画: なし</string>
 </resources>

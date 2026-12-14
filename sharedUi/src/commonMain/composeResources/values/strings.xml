@@ -302,6 +302,9 @@
     <string name="mood_work">Work</string>
     <string name="mood_work_line">Steady instrumentals to get things done.</string>
     <string name="video_quality">Video quality</string>
+    <string name="lrchub2_video_top">Video: Top</string>
+    <string name="lrchub2_video_background">Video: Background</string>
+    <string name="lrchub2_video_off">Video: Off</string>
     <string name="video_quality_auto">Auto</string>
     <string name="mix_view_bars">%1$d Bars</string>
     <string name="mix_view_one_bar">1 Bar</string>

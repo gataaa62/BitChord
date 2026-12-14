@@ -747,6 +747,9 @@ object AppSettings {
      */
     val playerTheme = MutableStateFlow(PlayerTheme.LRCHUB2)
 
+    /** Where the video sits in the LRCHub2 theme's lyrics screen. */
+    val lrchub2VideoMode = MutableStateFlow(LrcHub2VideoMode.TOP)
+
     /** Restores the expanded player to the surface the listener left open. */
     val lastPlayerScreen = MutableStateFlow(LastPlayerScreen.MAIN)
 
@@ -1334,6 +1337,9 @@ object AppSettings {
         }.getOrElse {
             if (prefs.getBoolean(KEY_LEGACY_MESH_GRADIENT, false)) PlayerTheme.LEGACY else PlayerTheme.LRCHUB2
         }
+        lrchub2VideoMode.value = runCatching {
+            LrcHub2VideoMode.valueOf(prefs.getString(KEY_LRCHUB2_VIDEO_MODE, null).orEmpty())
+        }.getOrDefault(LrcHub2VideoMode.TOP)
         lastPlayerScreen.value = runCatching {
             LastPlayerScreen.valueOf(
                 prefs.getString(KEY_LAST_PLAYER_SCREEN, null) ?: LastPlayerScreen.MAIN.name,
@@ -2110,6 +2116,11 @@ object AppSettings {
         prefs.edit().putString(KEY_PLAYER_THEME, value.name).apply()
     }
 
+    fun setLrcHub2VideoMode(value: LrcHub2VideoMode) {
+        lrchub2VideoMode.value = value
+        prefs.edit().putString(KEY_LRCHUB2_VIDEO_MODE, value.name).apply()
+    }
+
     fun setLastPlayerScreen(value: LastPlayerScreen) {
         if (lastPlayerScreen.value == value) return
         lastPlayerScreen.value = value
@@ -2794,6 +2805,7 @@ object AppSettings {
     private const val KEY_FULL_BLEED_DETAIL_ARTWORK = "full_bleed_detail_artwork"
     private const val KEY_SHOW_TOTAL_DURATION = "show_total_duration"
     private const val KEY_PLAYER_THEME = "player_theme"
+    private const val KEY_LRCHUB2_VIDEO_MODE = "lrchub2_video_mode"
     private const val KEY_LEGACY_MESH_GRADIENT = "legacy_mesh_gradient"
     private const val KEY_LAST_PLAYER_SCREEN = "last_player_screen"
     private const val KEY_SYNCED_LYRICS = "synced_lyrics"
