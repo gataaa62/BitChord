@@ -169,6 +169,10 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
 
     override fun setMusicVideoQuality(height: Int?) = MusicVideoEngine.setQuality(height)
 
+    override val companionMusicVideo: StateFlow<CompanionMusicVideoUi?> get() = CompanionMusicVideo.state
+
+    override fun setCompanionMusicVideoWanted(song: Song?) = CompanionMusicVideo.setWanted(app, song)
+
     @Composable
     override fun rememberRemoteArtworkUrl(song: Song?): String? =
         com.music.bitchord.ui.components.rememberRemoteArtworkUrl(song)

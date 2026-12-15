@@ -1211,6 +1211,31 @@ fun NowPlayingScreen(
                 (lrchub2Theme && restoredPlayerScreen != LastPlayerScreen.QUEUE),
         )
     }
+    // The companion music video: an audio track's MV, shown silent over its
+    // own audio in this theme's lyrics picture modes. Asked for only while
+    // those modes are actually on screen — upright, lyrics open, queue shut,
+    // mode top or background — and withdrawn the moment any of that stops
+    // being true, so no lookup or stream runs for the sleeve, the queue,
+    // sideways, off, or another theme. A track already playing as its video
+    // needs no companion; its own picture is [videoMode]'s.
+    val companionEligible = PlayerPlatform.host.musicVideoSupported &&
+        !song.isVideo && !song.isPodcast && song.localUri == null
+    val companionWanted = lrchub2Theme && companionEligible && !sideways &&
+        lyricsOpen && !queueOpen && lrchub2VideoMode != LrcHub2VideoMode.OFF
+    LaunchedEffect(companionWanted, song.videoId) {
+        PlayerPlatform.host.setCompanionMusicVideoWanted(if (companionWanted) song else null)
+    }
+    DisposableEffect(Unit) {
+        onDispose { PlayerPlatform.host.setCompanionMusicVideoWanted(null) }
+    }
+    val companionState by PlayerPlatform.host.companionMusicVideo.collectAsStateWithLifecycle()
+    // Only this track's verdict counts; a late answer for the last one is
+    // dropped here as well as in the lookup itself.
+    val companion = companionState?.takeIf { it.audioId == song.videoId && companionWanted }
+    val companionVideoId = companion?.videoId
+    val companionSearching = companion?.searching == true
+    // Whether the lyrics screen has a picture to place, its own or a companion.
+    val lrchub2Picture = videoMode || companionVideoId != null
     val queueSlide = remember { mutableFloatStateOf(0f) }
     // Expensive, song-scoped preparation is deliberately staggered. The small
     // backdrop decode runs after the track hand-off has settled; lyrics and
@@ -2861,12 +2886,12 @@ fun NowPlayingScreen(
                 // engine holds it to the audio's clock either way. Mounted
                 // once the sleeve has collapsed past half, so it never
                 // fights the card's own surface for the one decoder.
-                if (lrchub2Theme && videoMode && !queueOpen && !queueDragging &&
+                if (lrchub2Theme && lrchub2Picture && !queueOpen && !queueDragging &&
                     lrchub2VideoMode == LrcHub2VideoMode.BACKGROUND
                 ) {
                     WhileShown({ collapsePastHalf && !docking() }) {
                         MusicVideoSurface(
-                            videoId = song.videoId,
+                            videoId = if (videoMode) song.videoId else companionVideoId.orEmpty(),
                             fit = false,
                             onRenderedChanged = { videoRendered = it },
                             modifier = Modifier.fillMaxSize(),
@@ -2880,7 +2905,7 @@ fun NowPlayingScreen(
                     // middle where the words sit. Over a background video it
                     // stands heavier through the middle too, so the words
                     // read against a bright frame.
-                    val overVideo = videoMode && lyricsOpen &&
+                    val overVideo = lrchub2Picture && lyricsOpen &&
                         lrchub2VideoMode == LrcHub2VideoMode.BACKGROUND
                     Box(
                         Modifier
@@ -4226,7 +4251,8 @@ fun NowPlayingScreen(
                         // the way back to the sleeve. Mounted past the
                         // collapse's half, like the background surface, so
                         // the card's surface has let go of the decoder.
-                        if (lrchub2Theme && videoMode && !queueOpen && !queueDragging &&
+                        if (lrchub2Theme && (lrchub2Picture || companionSearching) &&
+                            !queueOpen && !queueDragging &&
                             lrchub2VideoMode == LrcHub2VideoMode.TOP
                         ) {
                             WhileShown({ collapsePastHalf && !docking() }) {
@@ -4239,21 +4265,35 @@ fun NowPlayingScreen(
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(Color.Black),
                                 ) {
+                                    // Black with a spinner while a companion
+                                    // is still being looked up or measured,
+                                    // and until the picture's first frame.
                                     if (!videoRendered) VideoLoadingBackdrop(Modifier.fillMaxSize())
-                                    MusicVideoSurface(
-                                        videoId = song.videoId,
-                                        fit = true,
-                                        onRenderedChanged = { videoRendered = it },
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                    VideoCornerControls(
-                                        fullscreen = false,
-                                        onToggleFullscreen = enterFullscreen,
-                                        onOpenQuality = { showVideoQuality = true },
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(8.dp),
-                                    )
+                                    if (lrchub2Picture) {
+                                        MusicVideoSurface(
+                                            videoId = if (videoMode) {
+                                                song.videoId
+                                            } else {
+                                                companionVideoId.orEmpty()
+                                            },
+                                            fit = true,
+                                            onRenderedChanged = { videoRendered = it },
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                    // Full screen is the video layout's own;
+                                    // a companion has no sideways form, so
+                                    // its box carries no corner controls.
+                                    if (videoMode) {
+                                        VideoCornerControls(
+                                            fullscreen = false,
+                                            onToggleFullscreen = enterFullscreen,
+                                            onOpenQuality = { showVideoQuality = true },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(8.dp),
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -4462,7 +4502,8 @@ fun NowPlayingScreen(
                                         .fillMaxSize()
                                         .padding(
                                             top = HEADER_HEIGHT + (
-                                                if (lrchub2Theme && videoMode && lyricsOpen &&
+                                                if (lrchub2Theme && (lrchub2Picture || companionSearching) &&
+                                                    lyricsOpen &&
                                                     lrchub2VideoMode == LrcHub2VideoMode.TOP
                                                 ) {
                                                     maxWidth * (9f / 16f) + 18.dp
@@ -4555,8 +4596,11 @@ fun NowPlayingScreen(
                                 // The LRCHub2 video-mode switch, riding the
                                 // controls' own fade like the toggles beside
                                 // it: top box, background, off, round again.
-                                // Only where there is a picture to place.
-                                if (lrchub2Theme && videoMode) {
+                                // Where a picture can be placed: the track's
+                                // own video, or an audio track a companion
+                                // could be looked up for — shown even while
+                                // off, so it can be turned back on.
+                                if (lrchub2Theme && (videoMode || companionEligible)) {
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)

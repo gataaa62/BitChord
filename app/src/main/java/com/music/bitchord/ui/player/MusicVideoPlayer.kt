@@ -36,7 +36,7 @@ import com.metrolist.innertubex.extraction.StreamResolveException
 import com.music.bitchord.data.Http
 import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.innertube.InnerTubeXResolver
-import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.VersionTimeMap
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.ChunkedDataSource
 import com.music.bitchord.playback.MusicOnlyPlayback
@@ -326,27 +326,80 @@ object MusicVideoEngine {
         }
     }
 
-    /** The track the picture should be of: the controller's, when it is a music video. */
-    private fun wanted(): Song? {
-        val song = controller?.currentMediaItem?.toSong() ?: return null
-        return song.takeIf {
-            it.isVideo && it.videoId !in noPicture && MusicOnlyPlayback.showsPicture(it.videoId)
+    /**
+     * A companion picture: the music video of a track heard as its catalogue
+     * audio, asked for by the LRCHub2 lyrics screen. The audio stays the
+     * clock; [timeMap] — YouTube's own alignment, when it paired the two —
+     * or the measured [offsetMs] says where in the video a moment of the
+     * audio falls.
+     */
+    internal class Companion(
+        val audioId: String,
+        val videoId: String,
+        val timeMap: VersionTimeMap?,
+        val offsetMs: Long,
+    )
+
+    private var companion: Companion? = null
+
+    /**
+     * Shows [companion]'s picture while its audio track is the one playing,
+     * or stops showing one with null. Main thread, like [claim].
+     */
+    internal fun setCompanion(companion: Companion?) {
+        if (this.companion?.audioId == companion?.audioId &&
+            this.companion?.videoId == companion?.videoId &&
+            this.companion?.timeMap === companion?.timeMap &&
+            this.companion?.offsetMs == companion?.offsetMs
+        ) {
+            return
         }
+        val wasCompanionPicture = loadedId != null && loadedId == this.companion?.videoId &&
+            controller?.currentMediaItem?.mediaId == this.companion?.audioId
+        this.companion = companion
+        if (companion == null && wasCompanionPicture) {
+            // Asked to stop — the mode went off, the lyrics closed: the
+            // picture and its stream go now, not after the surface grace.
+            unload()
+            return
+        }
+        refresh()
+    }
+
+    /** Where [audioPos] falls in the loaded picture, companion mapping applied. */
+    private fun picturePosition(audioPos: Long): Long {
+        val held = companion ?: return audioPos
+        if (held.videoId != loadedId) return audioPos
+        if (controller?.currentMediaItem?.mediaId != held.audioId) return audioPos
+        return held.timeMap?.map(audioPos) ?: (audioPos + held.offsetMs).coerceAtLeast(0L)
+    }
+
+    /** The video the picture should be of: the controller's own, or its companion. */
+    private fun wantedId(): String? {
+        val song = controller?.currentMediaItem?.toSong() ?: return null
+        if (song.isVideo) {
+            return song.videoId.takeIf {
+                it !in noPicture && MusicOnlyPlayback.showsPicture(it)
+            }
+        }
+        return companion
+            ?.takeIf { it.audioId == song.videoId && it.videoId !in noPicture }
+            ?.videoId
     }
 
     private fun refresh() {
-        val song = if (surfaces.isEmpty()) null else wanted()
-        if (song == null) {
+        val wanted = if (surfaces.isEmpty()) null else wantedId()
+        if (wanted == null) {
             // The picture is kept through the grace period after its last
             // surface goes; a track change to one with none drops it now.
-            if (surfaces.isNotEmpty() || wanted()?.videoId != loadedId) unload()
+            if (surfaces.isNotEmpty() || wantedId() != loadedId) unload()
             return
         }
-        if (song.videoId == loadedId) {
+        if (wanted == loadedId) {
             startSync()
             return
         }
-        load(song.videoId)
+        load(wanted)
     }
 
     /**
@@ -444,7 +497,7 @@ object MusicVideoEngine {
             if (stream.aspect > 0f) _aspect.value = stream.aspect
             _quality.value = _quality.value.copy(heights = stream.heights, activeHeight = stream.height)
             loadedProfile = stream.profileId
-            val start = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+            val start = picturePosition(controller?.currentPosition?.coerceAtLeast(0L) ?: 0L)
             exo.setMediaSource(source, start + seekLeadMs)
             exo.playWhenReady = controller?.isPlaying == true
             exo.prepare()
@@ -496,7 +549,9 @@ object MusicVideoEngine {
         val exo = player ?: return
         if (loadedId == null || exo.playbackState == Player.STATE_IDLE || exo.playbackState == Player.STATE_ENDED) return
         val speed = audio.playbackParameters.speed
-        val audioPos = audio.currentPosition
+        // The audio's moment in the picture's own timeline — the same
+        // instant for a video playing as itself, mapped for a companion.
+        val audioPos = picturePosition(audio.currentPosition)
         val now = System.currentTimeMillis()
         if (!audio.isPlaying) {
             exo.playWhenReady = false

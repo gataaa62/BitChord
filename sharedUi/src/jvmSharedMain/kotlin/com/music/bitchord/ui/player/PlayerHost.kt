@@ -99,6 +99,20 @@ interface PlayerHost {
     fun setMusicVideoQuality(height: Int?) = Unit
 
     /**
+     * The companion music video for the audio track now playing: the MV of a
+     * song heard as its catalogue audio, looked up only while the LRCHub2
+     * lyrics screen asks for a picture. Null when nobody is asking.
+     */
+    val companionMusicVideo: StateFlow<CompanionMusicVideoUi?> get() = NoCompanionMusicVideo
+
+    /**
+     * Asks for [song]'s companion music video, or stops asking with null.
+     * The audio itself never changes: the picture, when one is found, is
+     * silent and follows the audio's clock. Platforms without one ignore it.
+     */
+    fun setCompanionMusicVideoWanted(song: Song?) = Unit
+
+    /**
      * Artwork for [song], resolving covers that live inside a remote file
      * (WebDAV, SMB) where the platform can. Returns [Song.thumbnailUrl] otherwise.
      */
@@ -192,6 +206,21 @@ private val NoCast = MutableStateFlow(CastUi())
 private val DefaultVideoAspect = MutableStateFlow(16f / 9f)
 
 private val NoVideoQuality = MutableStateFlow(MusicVideoQualityUi())
+
+private val NoCompanionMusicVideo = MutableStateFlow<CompanionMusicVideoUi?>(null)
+
+/**
+ * Where the companion-MV lookup for one audio track has got: still looking
+ * ([searching]), found ([videoId] set — draw it with [MusicVideoSurface]),
+ * or settled with nothing ([searching] false, [videoId] null), which the
+ * lyrics screen answers with its blurred backdrop as before.
+ */
+data class CompanionMusicVideoUi(
+    /** The audio track this verdict belongs to; anything else is stale. */
+    val audioId: String,
+    val videoId: String? = null,
+    val searching: Boolean = false,
+)
 
 /** What the video quality box draws — the web player's VideoQuality, by the same rules. */
 data class MusicVideoQualityUi(
