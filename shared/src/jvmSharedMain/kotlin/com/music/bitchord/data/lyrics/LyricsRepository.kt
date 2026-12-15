@@ -229,7 +229,9 @@ object LyricsRepository {
             LyricsSource.KUGOU -> KuGou.lyrics(title, artist, durationMs, album)
             LyricsSource.MEGALOBIZ -> Megalobiz.lyrics(title, artist)
             LyricsSource.GENIUS -> Genius.lyrics(title, artist)
-            LyricsSource.LRCHUB2 -> LrcHub2.lyrics(title, artist, durationMs, album)
+            // The video id goes along so LRCHub2 can apply the offset of
+            // the video link naming this very track, where it has one.
+            LyricsSource.LRCHUB2 -> LrcHub2.lyrics(title, artist, durationMs, album, videoId)
             LyricsSource.NET_EASE -> NetEase.lyrics(title, artist, durationMs, album)
             LyricsSource.CUSTOM -> null
         }
