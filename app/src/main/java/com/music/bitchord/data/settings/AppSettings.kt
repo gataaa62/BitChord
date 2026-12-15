@@ -203,6 +203,9 @@ object AppSettings {
 
     private lateinit var prefs: SharedPreferences
 
+    /** The per-track lyric offsets' own file; see [lyricsOffsetOverridesMs]. */
+    private lateinit var lyricsOffsetPrefs: SharedPreferences
+
     /** Home's layout is a list of rows, so it is stored as JSON rather than prefs of its own. */
     private val homeLayoutJson = Json { ignoreUnknownKeys = true }
 
@@ -644,6 +647,13 @@ object AppSettings {
 
     /** Positive values delay synced lyrics; negative values bring them forward. */
     val lyricsOffsetMs = MutableStateFlow(0)
+
+    /**
+     * Per-track lyric offsets by video id; see the player settings interface.
+     * Kept in their own preferences file, like the custom lyrics, so the map
+     * can be read back whole without picking through the main settings.
+     */
+    val lyricsOffsetOverridesMs = MutableStateFlow<Map<String, Int>>(emptyMap())
 
     /**
      * Which language the lyrics translate button translates *into*.
@@ -1100,6 +1110,8 @@ object AppSettings {
      */
     fun init(context: Context, authStore: AuthStore) {
         prefs = context.getSharedPreferences("bitchord_settings", Context.MODE_PRIVATE)
+        lyricsOffsetPrefs =
+            context.getSharedPreferences(PREFS_LYRICS_OFFSETS, Context.MODE_PRIVATE)
         this.authStore = authStore
         moveSecretsOutOfSettings()
         com.music.bitchord.data.spotify.LocalPlaylistStore.init(context)
@@ -1314,6 +1326,17 @@ object AppSettings {
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
+        lyricsOffsetOverridesMs.value = lyricsOffsetPrefs
+            .all
+            .mapNotNull { (videoId, value) ->
+                (value as? Int)?.let {
+                    videoId to it.coerceIn(
+                        MIN_LYRICS_TRACK_OFFSET_MS,
+                        MAX_LYRICS_TRACK_OFFSET_MS,
+                    )
+                }
+            }
+            .toMap()
         translationLanguage.value = prefs.getString(KEY_TRANSLATION_LANGUAGE, "").orEmpty()
         if (highPerformanceMode.value) {
             reduceAnimation.value = false
@@ -1949,6 +1972,28 @@ object AppSettings {
         if (lyricsOffsetMs.value == normalized) return
         lyricsOffsetMs.value = normalized
         prefs.edit().putInt(KEY_LYRICS_OFFSET_MS, normalized).apply()
+    }
+
+    /** Stores [value] as [videoId]'s own lyric offset; null clears it. */
+    fun setLyricsOffsetMsFor(videoId: String, value: Int?) {
+        if (videoId.isEmpty()) return
+        val normalized = value?.coerceIn(
+            MIN_LYRICS_TRACK_OFFSET_MS,
+            MAX_LYRICS_TRACK_OFFSET_MS,
+        )
+        if (lyricsOffsetOverridesMs.value[videoId] == normalized) return
+        lyricsOffsetOverridesMs.value = if (normalized == null) {
+            lyricsOffsetOverridesMs.value - videoId
+        } else {
+            lyricsOffsetOverridesMs.value + (videoId to normalized)
+        }
+        val editor = lyricsOffsetPrefs.edit()
+        if (normalized == null) {
+            editor.remove(videoId)
+        } else {
+            editor.putInt(videoId, normalized)
+        }
+        editor.apply()
     }
 
     /** Blank restores "follow the app language"; see [translationLanguage]. */
@@ -2696,6 +2741,8 @@ object AppSettings {
 
     const val MIN_LYRICS_OFFSET_MS = -5_000
     const val MAX_LYRICS_OFFSET_MS = 5_000
+    const val MIN_LYRICS_TRACK_OFFSET_MS = -10_000
+    const val MAX_LYRICS_TRACK_OFFSET_MS = 10_000
 
     const val DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS = 5
     const val MIN_UPGRADE_LENGTH_SLACK_SECONDS = 0
@@ -2792,6 +2839,7 @@ object AppSettings {
     private const val KEY_PROGRESSIVE_BLUR = "progressive_blur"
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
+    private const val PREFS_LYRICS_OFFSETS = "lyrics_offsets"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
     private const val KEY_ANIMATED_CANVAS = "animated_canvas"
     private const val KEY_DISABLE_ARTIST_VIDEO = "disable_artist_video"

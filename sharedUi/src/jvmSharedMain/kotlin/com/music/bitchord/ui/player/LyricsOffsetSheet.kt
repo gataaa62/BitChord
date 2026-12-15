@@ -68,16 +68,32 @@ private val ControlShape = RoundedCornerShape(16.dp)
 private val ScrimColor = Color.Black.copy(alpha = 0.5f)
 private val DrawerMaxWidth = 640.dp
 private const val StepMs = 100
+private const val CoarseStepMs = 500
 private const val DismissDragFraction = 0.25f
 
-/** A player drawer for shifting all synced lyrics against the playback clock. */
+/**
+ * A player drawer for shifting this track's synced lyrics against the
+ * playback clock. The adjustment is stored against [videoId] — the song and
+ * its video are different ids, so each keeps its own — and a track that has
+ * never been adjusted starts from the shared offset.
+ */
 @Composable
 internal fun LyricsOffsetSheet(
     hazeState: HazeState,
+    videoId: String,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val offsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val sharedOffsetMs by PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val overrides by PlayerSettings.lyricsOffsetOverridesMs.collectAsStateWithLifecycle()
+    val trackOffsetMs = overrides[videoId]
+    val offsetMs = trackOffsetMs ?: sharedOffsetMs
+    val setOffsetMs: (Int) -> Unit = { value ->
+        PlayerSettings.setLyricsOffsetMsFor(
+            videoId,
+            value.coerceIn(MIN_LYRICS_TRACK_OFFSET_MS, MAX_LYRICS_TRACK_OFFSET_MS),
+        )
+    }
     val haptics = rememberHaptics()
     var drag by remember { mutableFloatStateOf(0f) }
     var height by remember { mutableIntStateOf(0) }
@@ -202,14 +218,14 @@ internal fun LyricsOffsetSheet(
                         OffsetButton(
                             label = "−",
                             contentDescription = stringResource(Res.string.decrease_lyrics_offset),
-                            enabled = offsetMs > MIN_LYRICS_OFFSET_MS,
+                            enabled = offsetMs > MIN_LYRICS_TRACK_OFFSET_MS,
                         ) {
                             haptics.play(Haptic.Select)
-                            PlayerSettings.setLyricsOffsetMs(offsetMs - StepMs)
+                            setOffsetMs(offsetMs - StepMs)
                         }
                         ThinSlider(
                             value = offsetToFraction(offsetMs),
-                            onValueChange = { PlayerSettings.setLyricsOffsetMs(fractionToOffset(it)) },
+                            onValueChange = { setOffsetMs(fractionToOffset(it)) },
                             idleHeight = 6.dp,
                             activeHeight = 10.dp,
                             modifier = Modifier.weight(1f),
@@ -217,24 +233,42 @@ internal fun LyricsOffsetSheet(
                         OffsetButton(
                             label = "+",
                             contentDescription = stringResource(Res.string.increase_lyrics_offset),
-                            enabled = offsetMs < MAX_LYRICS_OFFSET_MS,
+                            enabled = offsetMs < MAX_LYRICS_TRACK_OFFSET_MS,
                         ) {
                             haptics.play(Haptic.Select)
-                            PlayerSettings.setLyricsOffsetMs(offsetMs + StepMs)
+                            setOffsetMs(offsetMs + StepMs)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        listOf(-CoarseStepMs, -StepMs, StepMs, CoarseStepMs).forEach { step ->
+                            StepChip(
+                                label = formatStep(step),
+                                enabled = offsetMs + step in
+                                    MIN_LYRICS_TRACK_OFFSET_MS..MAX_LYRICS_TRACK_OFFSET_MS,
+                            ) {
+                                haptics.play(Haptic.Select)
+                                setOffsetMs(offsetMs + step)
+                            }
                         }
                     }
                 }
 
+                // Clearing this track's own adjustment, back to the shared
+                // offset (zero unless that was moved elsewhere).
                 Text(
                     text = stringResource(Res.string.lyrics_offset_reset),
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color.White.copy(alpha = if (offsetMs == 0) 0.35f else 0.8f),
+                    color = Color.White.copy(alpha = if (trackOffsetMs == null) 0.35f else 0.8f),
                     modifier = Modifier
                         .padding(top = 12.dp)
                         .clip(CircleShape)
-                        .clickable(enabled = offsetMs != 0) {
+                        .clickable(enabled = trackOffsetMs != null) {
                             haptics.play(Haptic.Tap)
-                            PlayerSettings.setLyricsOffsetMs(0)
+                            PlayerSettings.setLyricsOffsetMsFor(videoId, null)
                         }
                         .padding(horizontal = 18.dp, vertical = 9.dp),
                 )
@@ -263,14 +297,34 @@ private fun OffsetButton(
     }
 }
 
+@Composable
+private fun StepChip(label: String, enabled: Boolean, onClick: () -> Unit) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = Color.White.copy(alpha = if (enabled) 0.85f else 0.25f),
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.08f))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
+
+private fun formatStep(stepMs: Int): String = String.format(
+    Locale.getDefault(),
+    "%+.1f",
+    stepMs / 1_000f,
+)
+
 private fun offsetToFraction(offsetMs: Int): Float =
-    (offsetMs - MIN_LYRICS_OFFSET_MS).toFloat() /
-        (MAX_LYRICS_OFFSET_MS - MIN_LYRICS_OFFSET_MS)
+    (offsetMs - MIN_LYRICS_TRACK_OFFSET_MS).toFloat() /
+        (MAX_LYRICS_TRACK_OFFSET_MS - MIN_LYRICS_TRACK_OFFSET_MS)
 
 private fun fractionToOffset(fraction: Float): Int {
-    val raw = MIN_LYRICS_OFFSET_MS +
+    val raw = MIN_LYRICS_TRACK_OFFSET_MS +
         fraction.coerceIn(0f, 1f) *
-        (MAX_LYRICS_OFFSET_MS - MIN_LYRICS_OFFSET_MS)
+        (MAX_LYRICS_TRACK_OFFSET_MS - MIN_LYRICS_TRACK_OFFSET_MS)
     return (raw / StepMs).roundToInt() * StepMs
 }
 

@@ -313,6 +313,15 @@ interface PlayerSettingsSource {
     val lrchub2VideoMode: StateFlow<LrcHub2VideoMode>
     val lyricsBlur: StateFlow<Boolean>
     val lyricsOffsetMs: StateFlow<Int>
+    /**
+     * Per-track lyric offsets by video id, in milliseconds — a song or video
+     * the listener has shifted on its own. A track with no entry follows
+     * [lyricsOffsetMs]; an entry replaces it for that track only, so the
+     * audio and video versions of a song (different video ids) keep separate
+     * adjustments.
+     */
+    val lyricsOffsetOverridesMs: StateFlow<Map<String, Int>>
+        get() = emptyLyricsOffsetOverrides
     val lyricsSourceOrder: StateFlow<List<LyricsSource>>
     val meteredConnection: StateFlow<Boolean?>
     /** A temporary cap over both ceilings, null when none applies — the watch's, on the phone. */
@@ -369,6 +378,8 @@ interface PlayerSettingsSource {
     fun setLastPlayerScreen(value: LastPlayerScreen)
     fun setLrcHub2VideoMode(value: LrcHub2VideoMode)
     fun setLyricsOffsetMs(value: Int)
+    /** Stores [value] as [videoId]'s own offset; null clears it back to the shared one. */
+    fun setLyricsOffsetMsFor(videoId: String, value: Int?) {}
     fun setKaraokeEnabled(on: Boolean)
     fun setKaraokeLevel(stem: KaraokeStem, value: Float)
     /** Whether the mix popup is up, so the host lays out [smartMixPreview] for it. */
@@ -381,9 +392,16 @@ internal val PlayerSettings: PlayerSettingsSource
 
 private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = MutableStateFlow(AutoMixArtworkPreferences())
 
+private val emptyLyricsOffsetOverrides: StateFlow<Map<String, Int>> =
+    MutableStateFlow(emptyMap())
+
 /** The lyric offset sheet's range, in milliseconds either way. */
 const val MIN_LYRICS_OFFSET_MS = -5_000
 const val MAX_LYRICS_OFFSET_MS = 5_000
+
+/** A single track's own offset may run wider — a video's intro can be long. */
+const val MIN_LYRICS_TRACK_OFFSET_MS = -10_000
+const val MAX_LYRICS_TRACK_OFFSET_MS = 10_000
 
 /** A system output level, 0..1, and the means to set it. */
 interface SystemVolume {

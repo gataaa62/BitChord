@@ -723,9 +723,26 @@ internal class LyricPlayhead(
     }
 }
 
+/**
+ * The offset in force for [videoId]: its own adjustment where the listener
+ * has made one, the shared offset otherwise. Read as state so moving the
+ * offset sheet, or the track changing under it, shifts the lyrics at once.
+ */
 @Composable
-internal fun rememberLyricPlayhead(position: PlaybackPosition): LyricPlayhead {
-    val offset = PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+internal fun rememberLyricsOffsetMs(videoId: String?): State<Int> {
+    val shared = PlayerSettings.lyricsOffsetMs.collectAsStateWithLifecycle()
+    val overrides = PlayerSettings.lyricsOffsetOverridesMs.collectAsStateWithLifecycle()
+    return remember(videoId, shared, overrides) {
+        derivedStateOf { overrides.value[videoId] ?: shared.value }
+    }
+}
+
+@Composable
+internal fun rememberLyricPlayhead(
+    position: PlaybackPosition,
+    videoId: String? = null,
+): LyricPlayhead {
+    val offset = rememberLyricsOffsetMs(videoId)
     return remember(position, offset) { LyricPlayhead(position, offset) }
 }
 
