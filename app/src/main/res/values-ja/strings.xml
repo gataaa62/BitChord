@@ -870,6 +870,10 @@
 
     <string name="blur_unfocused_lyrics_subtitle">現在の行をハイライトします</string>
 
+    <string name="lyrics_text_size">歌詞の文字サイズ</string>
+
+    <string name="lyrics_text_size_subtitle">再生画面の歌詞の大きさを変えます</string>
+
 
     <string name="lyrics_debug_logs">歌詞デバッグログ</string>
 

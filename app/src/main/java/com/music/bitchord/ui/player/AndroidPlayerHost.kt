@@ -94,6 +94,7 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override val playerTheme get() = AppSettings.playerTheme
         override val lrchub2VideoMode get() = AppSettings.lrchub2VideoMode
         override val lyricsBlur get() = AppSettings.lyricsBlur
+        override val lyricsTextScalePercent get() = AppSettings.lyricsTextScalePercent
         override val lyricsOffsetMs get() = AppSettings.lyricsOffsetMs
         override val lyricsOffsetOverridesMs get() = AppSettings.lyricsOffsetOverridesMs
         override val lyricsSourceOrder get() = AppSettings.lyricsSourceOrder
@@ -127,6 +128,8 @@ class AndroidPlayerHost(context: Context) : PlayerHost {
         override fun setLastPlayerScreen(value: LastPlayerScreen) = AppSettings.setLastPlayerScreen(value)
         override fun setLrcHub2VideoMode(value: LrcHub2VideoMode) = AppSettings.setLrcHub2VideoMode(value)
         override fun setLyricsOffsetMs(value: Int) = AppSettings.setLyricsOffsetMs(value)
+        override fun setLyricsTextScalePercent(value: Int) =
+            AppSettings.setLyricsTextScalePercent(value)
         override fun setLyricsOffsetMsFor(videoId: String, value: Int?) =
             AppSettings.setLyricsOffsetMsFor(videoId, value)
         override val karaokeFeature get() = AppSettings.karaokeFeature

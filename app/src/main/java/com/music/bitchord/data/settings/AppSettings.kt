@@ -648,6 +648,9 @@ object AppSettings {
     /** Positive values delay synced lyrics; negative values bring them forward. */
     val lyricsOffsetMs = MutableStateFlow(0)
 
+    /** Lyric text size as a percentage of the player's own sizes; 100 is unchanged. */
+    val lyricsTextScalePercent = MutableStateFlow(DEFAULT_LYRICS_TEXT_SCALE_PERCENT)
+
     /**
      * Per-track lyric offsets by video id; see the player settings interface.
      * Kept in their own preferences file, like the custom lyrics, so the map
@@ -1326,6 +1329,10 @@ object AppSettings {
         lyricsBlur.value = prefs.getBoolean(KEY_LYRICS_BLUR, true)
         lyricsOffsetMs.value = prefs.getInt(KEY_LYRICS_OFFSET_MS, 0)
             .coerceIn(MIN_LYRICS_OFFSET_MS, MAX_LYRICS_OFFSET_MS)
+        lyricsTextScalePercent.value = prefs.getInt(
+            KEY_LYRICS_TEXT_SCALE_PERCENT,
+            DEFAULT_LYRICS_TEXT_SCALE_PERCENT,
+        ).coerceIn(MIN_LYRICS_TEXT_SCALE_PERCENT, MAX_LYRICS_TEXT_SCALE_PERCENT)
         lyricsOffsetOverridesMs.value = lyricsOffsetPrefs
             .all
             .mapNotNull { (videoId, value) ->
@@ -1965,6 +1972,18 @@ object AppSettings {
     fun setLyricsBlur(value: Boolean) {
         lyricsBlur.value = value
         prefs.edit().putBoolean(KEY_LYRICS_BLUR, value).apply()
+    }
+
+    fun setLyricsTextScalePercent(value: Int) {
+        // Snapped to the slider's own 5% stops, so what is stored is always
+        // a value the slider can land back on.
+        val normalized = (value.coerceIn(
+            MIN_LYRICS_TEXT_SCALE_PERCENT,
+            MAX_LYRICS_TEXT_SCALE_PERCENT,
+        ) / 5) * 5
+        if (lyricsTextScalePercent.value == normalized) return
+        lyricsTextScalePercent.value = normalized
+        prefs.edit().putInt(KEY_LYRICS_TEXT_SCALE_PERCENT, normalized).apply()
     }
 
     fun setLyricsOffsetMs(value: Int) {
@@ -2744,6 +2763,10 @@ object AppSettings {
     const val MIN_LYRICS_TRACK_OFFSET_MS = -10_000
     const val MAX_LYRICS_TRACK_OFFSET_MS = 10_000
 
+    const val DEFAULT_LYRICS_TEXT_SCALE_PERCENT = 100
+    const val MIN_LYRICS_TEXT_SCALE_PERCENT = 70
+    const val MAX_LYRICS_TEXT_SCALE_PERCENT = 150
+
     const val DEFAULT_UPGRADE_LENGTH_SLACK_SECONDS = 5
     const val MIN_UPGRADE_LENGTH_SLACK_SECONDS = 0
     const val MAX_UPGRADE_LENGTH_SLACK_SECONDS = 10
@@ -2839,6 +2862,7 @@ object AppSettings {
     private const val KEY_PROGRESSIVE_BLUR = "progressive_blur"
     private const val KEY_LYRICS_BLUR = "lyrics_blur"
     private const val KEY_LYRICS_OFFSET_MS = "lyrics_offset_ms"
+    private const val KEY_LYRICS_TEXT_SCALE_PERCENT = "lyrics_text_scale_percent"
     private const val PREFS_LYRICS_OFFSETS = "lyrics_offsets"
     private const val KEY_TRANSLATION_LANGUAGE = "translation_language"
     private const val KEY_ANIMATED_CANVAS = "animated_canvas"

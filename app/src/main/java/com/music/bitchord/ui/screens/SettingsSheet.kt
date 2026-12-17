@@ -265,6 +265,7 @@ fun SettingsScreen(
     val progressiveBlur by AppSettings.progressiveBlur.collectAsStateWithLifecycle()
     val liquidGlassSupported = isGlassSupported()
     val lyricsBlur by AppSettings.lyricsBlur.collectAsStateWithLifecycle()
+    val lyricsTextScalePercent by AppSettings.lyricsTextScalePercent.collectAsStateWithLifecycle()
     val animatedCanvas by AppSettings.animatedCanvas.collectAsStateWithLifecycle()
     val disableArtistVideo by AppSettings.disableArtistVideo.collectAsStateWithLifecycle()
     val canvasOverCellular by AppSettings.canvasOverCellular.collectAsStateWithLifecycle()
@@ -1550,6 +1551,23 @@ fun SettingsScreen(
                             )
                         },
                         onClick = { AppSettings.setLyricsBlur(!lyricsBlur) },
+                    )
+                }
+                val lyricsTextSizeTitle = stringResource(R.string.lyrics_text_size)
+                row(lyricsTextSizeTitle, "lyrics", "text", "size", "font") {
+                    SliderRow(
+                        icon = SfIcons.Font,
+                        title = lyricsTextSizeTitle,
+                        subtitle = stringResource(R.string.lyrics_text_size_subtitle),
+                        value = "$lyricsTextScalePercent%",
+                        sliderValue = lyricsTextScalePercent.toFloat(),
+                        onSliderValue = {
+                            AppSettings.setLyricsTextScalePercent(it.roundToInt())
+                        },
+                        valueRange = AppSettings.MIN_LYRICS_TEXT_SCALE_PERCENT.toFloat()..
+                            AppSettings.MAX_LYRICS_TEXT_SCALE_PERCENT.toFloat(),
+                        steps = (AppSettings.MAX_LYRICS_TEXT_SCALE_PERCENT -
+                            AppSettings.MIN_LYRICS_TEXT_SCALE_PERCENT) / 5 - 1,
                     )
                 }
                 val lyricsSourcesTitle = stringResource(R.string.lyrics_sources)

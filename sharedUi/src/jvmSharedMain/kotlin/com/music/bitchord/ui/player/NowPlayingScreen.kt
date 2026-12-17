@@ -4549,6 +4549,13 @@ fun NowPlayingScreen(
                                         onPickLine = lyricPicker.pick,
                                         onTogglePick = lyricPicker.toggle,
                                         lrchub2Style = lrchub2Theme,
+                                        // Over a background video the words
+                                        // shrink to the sung line and its
+                                        // neighbours at the foot of the
+                                        // screen; every other mode keeps
+                                        // the scrolling panel.
+                                        threeLine = lrchub2Theme && lrchub2Picture &&
+                                            lrchub2VideoMode == LrcHub2VideoMode.BACKGROUND,
                                         modifier = Modifier.fillMaxSize(),
                                     )
                                 }

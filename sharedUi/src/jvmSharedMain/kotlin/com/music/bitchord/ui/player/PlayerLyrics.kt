@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -1906,6 +1907,14 @@ internal fun LyricsPanel(
      * the rest, and the answering voice small under its line.
      */
     lrchub2Style: Boolean = false,
+    /**
+     * Only the line being sung and the one either side of it, held at the
+     * foot of the panel — the LRCHub2 player's background-video look, where
+     * the picture is the screen and the words ride over its lower edge
+     * instead of scrolling through it. Synced lines only; anything else
+     * falls back to the scrolling panel.
+     */
+    threeLine: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val panelPlaying = isPlaying && active
@@ -1972,6 +1981,10 @@ internal fun LyricsPanel(
 
     val reduceDynamicBlur by PlayerSettings.reduceDynamicBlur.collectAsStateWithLifecycle()
     val lyricsBlur by PlayerSettings.lyricsBlur.collectAsStateWithLifecycle()
+    val lyricsTextScalePercent by PlayerSettings.lyricsTextScalePercent
+        .collectAsStateWithLifecycle()
+    // The listener's lyric text size, as a multiplier on every size below.
+    val textScale = lyricsTextScalePercent / 100f
     val reduceAnimation by PlayerSettings.reduceAnimation.collectAsStateWithLifecycle()
 
     val glowing = !reduceAnimation && !reduceDynamicBlur && lyricsBlur &&
@@ -2145,6 +2158,194 @@ internal fun LyricsPanel(
                     style = MaterialTheme.typography.titleMedium,
                     color = Color.White.copy(alpha = 0.6f),
                 )
+            }
+        }
+        return
+    }
+
+    // Over a background video the panel is three lines at the foot of the
+    // screen — the one being sung, bright and full size with its answering
+    // voice under it, and the line either side held back — so the picture
+    // stays the screen. The same rows the scrolling panel draws, picked out
+    // by the same active-line logic; only the arrangement differs. Before
+    // the first line the centre slot is empty and the opening line waits in
+    // the lower slot, which is where it will be sung from.
+    if (threeLine && isSynced && !picking) {
+        Box(
+            modifier = modifier
+                .revealLyricsControlsOnTap(!controlsOpen, onBottomHalfTap),
+            contentAlignment = Alignment.BottomStart,
+        ) {
+            AnimatedContent(
+                targetState = scrollLine,
+                transitionSpec = {
+                    if (reduceAnimation) {
+                        fadeIn(snap()) togetherWith fadeOut(snap())
+                    } else {
+                        (
+                            slideInVertically(
+                                tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                            ) { it / 3 } +
+                                fadeIn(tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING))
+                            ) togetherWith (
+                            slideOutVertically(
+                                tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                            ) { -it / 3 } +
+                                fadeOut(tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING))
+                            )
+                    }.using(SizeTransform(clip = false))
+                },
+                label = "threeLineLyrics",
+                modifier = Modifier.fillMaxWidth(),
+            ) { centerIndex ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = 26.dp - GLOW_ROOM,
+                            end = 26.dp - GLOW_ROOM,
+                            bottom = 18.dp,
+                        ),
+                ) {
+                    for (offset in -1..1) {
+                        val index = centerIndex + offset
+                        val line = lines.getOrNull(index)
+                        val isActive = isSynced && index in activeRows
+                        // The LRCHub2 player's own falloff: what was sung
+                        // stays readable, what is coming stays quiet.
+                        val rowAlpha by animateFloatAsState(
+                            targetValue = when {
+                                offset == 0 -> 1f
+                                offset < 0 -> 0.52f
+                                else -> 0.32f
+                            },
+                            animationSpec = tween(LYRIC_SETTLE_MS, easing = LYRIC_EASING),
+                            label = "threeLineAlpha",
+                        )
+                        if (line == null || line.isGap) {
+                            // A held slot, a line tall, so the three rows
+                            // do not jump as the song opens and closes.
+                            Spacer(Modifier.height(44.dp * textScale))
+                            continue
+                        }
+                        val alignEnd = duet && line.alignment == LyricAlignment.End
+                        val style = MaterialTheme.typography.headlineLarge.copy(
+                            fontSize = 34.sp * textScale,
+                            lineHeight = 44.sp * textScale,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
+                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        alpha = rowAlpha
+                                        val scale = if (offset == 0) 1f else LRCHUB2_INACTIVE_SCALE
+                                        scaleX = scale
+                                        scaleY = scale
+                                        transformOrigin = TransformOrigin(
+                                            if (alignEnd) 1f else 0f,
+                                            0.5f,
+                                        )
+                                    }
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { onSeekToLine(line.timeMs) },
+                            ) {
+                                PanelVoice(
+                                    line = line,
+                                    clock = clock,
+                                    style = voiceStyle(style, line.text, alignEnd, duet),
+                                    isActive = isActive,
+                                    sung = offset < 0,
+                                    synced = isSynced,
+                                    browsing = false,
+                                    glowAlpha = if (isActive && glowing) GLOW_ALPHA else 0f,
+                                    room = GLOW_ROOM,
+                                    alignEnd = alignEnd,
+                                    laneLocked = duet,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                // The answering voice and any translation
+                                // ride under the line being sung only; on
+                                // the held-back rows they would read as
+                                // extra lines of their own.
+                                if (offset == 0) {
+                                    subReveal.lines?.getOrNull(index)
+                                        ?.takeIf { it.text.differsFrom(line.text) }
+                                        ?.let { subLine ->
+                                            PanelVoice(
+                                                line = subLine,
+                                                clock = clock,
+                                                style = voiceStyle(
+                                                    style.copy(
+                                                        fontSize = SUB_LYRIC_FONT_SIZE * textScale,
+                                                        lineHeight = SUB_LYRIC_LINE_HEIGHT * textScale,
+                                                        fontWeight = FontWeight.Bold,
+                                                    ),
+                                                    subLine.text,
+                                                    alignEnd,
+                                                    laneLocked = true,
+                                                ),
+                                                isActive = isActive,
+                                                sung = false,
+                                                synced = isSynced,
+                                                browsing = false,
+                                                glowAlpha = 0f,
+                                                room = 0.dp,
+                                                alignEnd = alignEnd,
+                                                laneLocked = true,
+                                                rise = false,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(
+                                                        start = GLOW_ROOM,
+                                                        end = GLOW_ROOM,
+                                                        bottom = GLOW_ROOM,
+                                                    )
+                                                    .offset(y = -SUB_LYRIC_TUCK)
+                                                    .graphicsLayer { alpha = SUB_LYRIC_ALPHA },
+                                            )
+                                        }
+                                    line.background?.let { backing ->
+                                        PanelVoice(
+                                            line = backing.withoutBracketPunctuation(),
+                                            clock = clock,
+                                            style = voiceStyle(
+                                                style.copy(
+                                                    fontSize = LRCHUB2_BACKING_FONT_SIZE * textScale,
+                                                    lineHeight = LRCHUB2_BACKING_LINE_HEIGHT * textScale,
+                                                ),
+                                                backing.text,
+                                                alignEnd,
+                                                duet,
+                                            ),
+                                            isActive = isActive,
+                                            sung = false,
+                                            synced = isSynced,
+                                            browsing = false,
+                                            glowAlpha = 0f,
+                                            room = 0.dp,
+                                            alignEnd = alignEnd,
+                                            laneLocked = duet,
+                                            rise = false,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(
+                                                    start = GLOW_ROOM,
+                                                    end = GLOW_ROOM,
+                                                    bottom = GLOW_ROOM,
+                                                )
+                                                .graphicsLayer {
+                                                    alpha = LRCHUB2_BACKING_ALPHA
+                                                },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         return
@@ -2339,15 +2540,15 @@ internal fun LyricsPanel(
                 val alignEnd = duet && line.alignment == LyricAlignment.End
                 val style = if (isSynced) {
                     MaterialTheme.typography.headlineLarge.copy(
-                        fontSize = 34.sp,
-                        lineHeight = if (lrchub2Style) 44.sp else 41.sp,
+                        fontSize = 34.sp * textScale,
+                        lineHeight = (if (lrchub2Style) 44.sp else 41.sp) * textScale,
                         fontWeight = if (lrchub2Style) FontWeight.Bold else FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
                 } else {
                     MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 30.sp,
-                        lineHeight = 38.sp,
+                        fontSize = 30.sp * textScale,
+                        lineHeight = 38.sp * textScale,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = if (alignEnd) TextAlign.End else TextAlign.Start,
                     )
@@ -2487,8 +2688,8 @@ internal fun LyricsPanel(
                 // seeks to the same place.
                 val sub = subReveal.lines?.getOrNull(index)
                 val subStyle = style.copy(
-                    fontSize = SUB_LYRIC_FONT_SIZE,
-                    lineHeight = SUB_LYRIC_LINE_HEIGHT,
+                    fontSize = SUB_LYRIC_FONT_SIZE * textScale,
+                    lineHeight = SUB_LYRIC_LINE_HEIGHT * textScale,
                     fontWeight = FontWeight.Bold,
                 )
                 // The answering voice is only on screen while it is being sung,
@@ -2593,8 +2794,8 @@ internal fun LyricsPanel(
                                 line = backing.withoutBracketPunctuation(),
                                 clock = clock,
                                 style = voiceStyle(style.copy(
-                                    fontSize = if (lrchub2Style) LRCHUB2_BACKING_FONT_SIZE else BACKING_FONT_SIZE,
-                                    lineHeight = if (lrchub2Style) LRCHUB2_BACKING_LINE_HEIGHT else BACKING_LINE_HEIGHT,
+                                    fontSize = (if (lrchub2Style) LRCHUB2_BACKING_FONT_SIZE else BACKING_FONT_SIZE) * textScale,
+                                    lineHeight = (if (lrchub2Style) LRCHUB2_BACKING_LINE_HEIGHT else BACKING_LINE_HEIGHT) * textScale,
                                 ), backing.text, alignEnd, duet),
                                 isActive = isActive,
                                 sung = sung,
@@ -2626,8 +2827,8 @@ internal fun LyricsPanel(
                                         line = subBacking.withoutBracketPunctuation(),
                                         clock = clock,
                                         style = voiceStyle(subStyle.copy(
-                                            fontSize = SUB_BACKING_FONT_SIZE,
-                                            lineHeight = SUB_BACKING_LINE_HEIGHT,
+                                            fontSize = SUB_BACKING_FONT_SIZE * textScale,
+                                            lineHeight = SUB_BACKING_LINE_HEIGHT * textScale,
                                         ), subBacking.text, alignEnd, duet),
                                         isActive = isActive,
                                         sung = sung,

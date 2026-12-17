@@ -312,6 +312,9 @@ interface PlayerSettingsSource {
     val playerTheme: StateFlow<PlayerTheme>
     val lrchub2VideoMode: StateFlow<LrcHub2VideoMode>
     val lyricsBlur: StateFlow<Boolean>
+    /** Lyric text size as a percentage of the player's own sizes; 100 is unchanged. */
+    val lyricsTextScalePercent: StateFlow<Int>
+        get() = defaultLyricsTextScalePercent
     val lyricsOffsetMs: StateFlow<Int>
     /**
      * Per-track lyric offsets by video id, in milliseconds — a song or video
@@ -377,6 +380,7 @@ interface PlayerSettingsSource {
 
     fun setLastPlayerScreen(value: LastPlayerScreen)
     fun setLrcHub2VideoMode(value: LrcHub2VideoMode)
+    fun setLyricsTextScalePercent(value: Int) {}
     fun setLyricsOffsetMs(value: Int)
     /** Stores [value] as [videoId]'s own offset; null clears it back to the shared one. */
     fun setLyricsOffsetMsFor(videoId: String, value: Int?) {}
@@ -394,6 +398,12 @@ private val defaultAutoMixArtwork: StateFlow<AutoMixArtworkPreferences> = Mutabl
 
 private val emptyLyricsOffsetOverrides: StateFlow<Map<String, Int>> =
     MutableStateFlow(emptyMap())
+
+private val defaultLyricsTextScalePercent: StateFlow<Int> = MutableStateFlow(100)
+
+/** The lyric text size setting's range, in percent of the player's own sizes. */
+const val MIN_LYRICS_TEXT_SCALE_PERCENT = 70
+const val MAX_LYRICS_TEXT_SCALE_PERCENT = 150
 
 /** The lyric offset sheet's range, in milliseconds either way. */
 const val MIN_LYRICS_OFFSET_MS = -5_000

@@ -664,4 +664,65 @@ class WordSyncTest {
         // The settle hands over without a step: past the rise, the lift is the fall.
         assertEquals(line.wordFall(1, 3_400), line.wordLift(1, 3_400), 0.001f)
     }
+
+    // ---- <style>-referenced colours -------------------------------------
+    // The TTML colouring tool's style mode puts colours in head definitions
+    // and points spans/paragraphs at them with style="id" instead of
+    // writing tts:color on every span.
+
+    private val styleTtml = """
+        <tt xmlns="http://www.w3.org/ns/ttml" xmlns:tts="http://www.w3.org/ns/ttml#styling"
+            xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:muse="urn:muse:ttml" xml:lang="ja">
+          <head><styling>
+            <style xml:id="cFFD60A" tts:color="#FFD60A"/>
+            <style xml:id="cPlain" color="#00FF00"/>
+            <style xml:id="cAlias" style="cFFD60A"/>
+            <style xml:id="cGrad" muse:gradient="#DD1141,#0DE1BD,90"/>
+            <style xml:id="cLoopA" style="cLoopB"/>
+            <style xml:id="cLoopB" style="cLoopA"/>
+          </styling></head>
+          <body><div>
+            <p begin="1" end="2"><span begin="1" end="2" style="cFFD60A">span</span></p>
+            <p begin="3" end="4" style="cPlain"><span begin="3" end="4">para</span></p>
+            <p begin="5" end="6"><span begin="5" end="6" style="cAlias">chain</span></p>
+            <p begin="7" end="8"><span begin="7" end="8" tts:color="#123456" style="cFFD60A">direct</span></p>
+            <p begin="9" end="10"><span begin="9" end="10" style="cGrad">grad</span></p>
+            <p begin="11" end="12"><span begin="11" end="12" style="cMissing">unknown</span></p>
+            <p begin="13" end="14"><span begin="13" end="14" style="cLoopA">loop</span></p>
+            <p begin="15" end="16" tts:color="#ABCDEF"><span begin="15" end="16">plain</span></p>
+            <p begin="17" end="18" style="cFFD60A"><span begin="17" end="17.5" tts:color="#111111">inner</span> <span begin="17.5" end="18">outer</span></p>
+            <p begin="19" end="20"><span begin="19" end="20" style="cMissing cPlain">multi</span></p>
+            <p begin="21" end="22"><span begin="21" end="22">lead</span> <span ttm:role="x-bg" style="cFFD60A"><span begin="21" end="22">(bg)</span></span></p>
+          </div></body>
+        </tt>
+    """.trimIndent()
+
+    @Test
+    fun `resolves style-referenced colours on spans and paragraphs`() {
+        val lines = TtmlLyrics.parse(styleTtml).sung()
+        assertEquals(11, lines.size)
+        // style ref on the span itself, and on the paragraph (inherited).
+        assertEquals(0xFFFFD60AL, lines[0].words[0].colorArgb)
+        assertEquals(0xFF00FF00L, lines[1].colorArgb)
+        assertEquals(0xFF00FF00L, lines[1].words[0].colorArgb)
+        // A definition referencing another definition.
+        assertEquals(0xFFFFD60AL, lines[2].words[0].colorArgb)
+        // Direct tts:color beats the style reference on the same span.
+        assertEquals(0xFF123456L, lines[3].words[0].colorArgb)
+        // A gradient definition flattens to its first colour.
+        assertEquals(0xFFDD1141L, lines[4].words[0].colorArgb)
+        // Unknown id and reference cycle: no colour, no crash.
+        assertNull(lines[5].words[0].colorArgb)
+        assertNull(lines[6].words[0].colorArgb)
+        // Plain direct-colour TTML is unchanged.
+        assertEquals(0xFFABCDEFL, lines[7].colorArgb)
+        assertEquals(0xFFABCDEFL, lines[7].words[0].colorArgb)
+        // Paragraph style ref is inherited, but a span's own colour wins.
+        assertEquals(0xFF111111L, lines[8].words[0].colorArgb)
+        assertEquals(0xFFFFD60AL, lines[8].words[1].colorArgb)
+        // Several ids: the later resolving one wins.
+        assertEquals(0xFF00FF00L, lines[9].words[0].colorArgb)
+        // Background vocal under a style-referenced outer span.
+        assertEquals(0xFFFFD60AL, lines[10].background?.words?.get(0)?.colorArgb)
+    }
 }

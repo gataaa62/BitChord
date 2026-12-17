@@ -64,6 +64,7 @@ object TtmlLyrics {
             runCatching { isExpandEntityReferences = false }
         }
         val document = factory.newDocumentBuilder().parse(InputSource(StringReader(ttml)))
+        val styles = styleDefinitions(document)
         val paragraphs = document.getElementsByTagName("p")
 
         // The line and the voice that sang it, kept together: which side of the
@@ -71,7 +72,7 @@ object TtmlLyrics {
         val sung = ArrayList<Pair<LyricLine, String?>>(paragraphs.length)
         for (i in 0 until paragraphs.length) {
             val paragraph = paragraphs.item(i) as? Element ?: continue
-            val line = lineFrom(paragraph) ?: continue
+            val line = lineFrom(paragraph, styles) ?: continue
             sung += line to paragraph.qualified("ttm:agent").takeIf { it.isNotEmpty() }
         }
         sung.sortBy { it.first.timeMs }
@@ -140,11 +141,80 @@ object TtmlLyrics {
         return ""
     }
 
-    private fun lineFrom(paragraph: Element): LyricLine? {
+    /**
+     * A `<style>` definition from the head's `<styling>`: its colour (already
+     * flattened to one ARGB — a `muse:gradient` definition keeps only its
+     * first colour, as lines here carry a single colour) and the definition
+     * it in turn references, if any.
+     */
+    private data class StyleDefinition(val colorArgb: Long?, val ref: String?)
+
+    /**
+     * The head's `<style xml:id=".." tts:color=".."/>` definitions, by id.
+     * Colours may live here instead of on the spans themselves, with each
+     * span or paragraph pointing at one via `style="id"` — the shape the
+     * TTML colouring tool's style mode writes.
+     */
+    private fun styleDefinitions(document: org.w3c.dom.Document): Map<String, StyleDefinition> {
+        val elements = document.getElementsByTagName("style")
+        if (elements.length == 0) return emptyMap()
+        val definitions = HashMap<String, StyleDefinition>(elements.length)
+        for (i in 0 until elements.length) {
+            val element = elements.item(i) as? Element ?: continue
+            val id = element.qualified("xml:id")
+            if (id.isEmpty()) continue
+            definitions[id] = StyleDefinition(
+                colorArgb = color(element.qualified("tts:color"))
+                    ?: gradientFirstColor(element.qualified("muse:gradient")),
+                ref = element.getAttribute("style").takeIf { it.isNotEmpty() },
+            )
+        }
+        return definitions
+    }
+
+    /**
+     * The colour a `style="id1 id2"` reference resolves to, following a
+     * definition's own reference chain until one names a colour. Later ids
+     * win over earlier ones, as in the LRCHub2 player; unknown ids and
+     * reference cycles resolve to nothing rather than failing the parse.
+     */
+    private fun styleColor(ref: String, styles: Map<String, StyleDefinition>): Long? {
+        var found: Long? = null
+        for (id in ref.split(WHITESPACE)) {
+            var currentId: String? = id
+            val seen = HashSet<String>()
+            while (currentId != null && seen.add(currentId)) {
+                val definition = styles[currentId] ?: break
+                if (definition.colorArgb != null) {
+                    found = definition.colorArgb
+                    break
+                }
+                currentId = definition.ref?.split(WHITESPACE)?.firstOrNull { it.isNotEmpty() }
+            }
+        }
+        return found
+    }
+
+    /**
+     * An element's own colour: a direct `tts:color` wins, then a direct
+     * `muse:gradient` (first colour only), then its `style="id"` reference.
+     * Inheritance from ancestors is the caller's fallback.
+     */
+    private fun ownColor(element: Element, styles: Map<String, StyleDefinition>): Long? =
+        color(element.qualified("tts:color"))
+            ?: gradientFirstColor(element.qualified("muse:gradient"))
+            ?: element.getAttribute("style").takeIf { it.isNotEmpty() }
+                ?.let { styleColor(it, styles) }
+
+    /** `muse:gradient="#A,#B,angle"` flattened to its first colour. */
+    private fun gradientFirstColor(value: String): Long? =
+        value.takeIf { it.isNotEmpty() }?.let { color(it.substringBefore(',')) }
+
+    private fun lineFrom(paragraph: Element, styles: Map<String, StyleDefinition>): LyricLine? {
         val pieces = mutableListOf<Piece>()
         val backingPieces = mutableListOf<Piece>()
-        val paragraphColor = color(paragraph.qualified("tts:color"))
-        collect(paragraph, pieces, backingPieces, paragraphColor)
+        val paragraphColor = ownColor(paragraph, styles)
+        collect(paragraph, pieces, backingPieces, paragraphColor, styles)
         val words = mergeIntoWords(pieces)
         val backing = mergeIntoWords(backingPieces).takeIf { it.isNotEmpty() }?.let {
             LyricLine(
@@ -195,6 +265,7 @@ object TtmlLyrics {
         out: MutableList<Piece>,
         backing: MutableList<Piece>,
         inheritedColor: Long? = null,
+        styles: Map<String, StyleDefinition> = emptyMap(),
     ) {
         val children = node.childNodes
         for (i in 0 until children.length) {
@@ -206,16 +277,16 @@ object TtmlLyrics {
                     // switches for the whole of that subtree — whether the
                     // span holds its own syllables or is a single timed leaf.
                     val sink = if (role == BACKGROUND_ROLE) backing else out
-                    // tts:color inherits: a colour on an outer span (or the
+                    // Colour inherits: a colour on an outer span (or the
                     // paragraph) covers everything under it that does not
-                    // name its own.
-                    val ownColor = color(child.qualified("tts:color")) ?: inheritedColor
+                    // name its own, directly or by style reference.
+                    val childColor = ownColor(child, styles) ?: inheritedColor
                     val begin = time(child.getAttribute("begin"))
                     val end = time(child.getAttribute("end"))
                     if (begin != null && end != null && !hasTimedChild(child)) {
-                        sink += Piece.Timed(child.textContent.orEmpty(), begin, end, ownColor)
+                        sink += Piece.Timed(child.textContent.orEmpty(), begin, end, childColor)
                     } else {
-                        collect(child, sink, backing, ownColor)
+                        collect(child, sink, backing, childColor, styles)
                     }
                 }
                 else -> if (child.nodeType == Node.TEXT_NODE) {
@@ -351,6 +422,8 @@ object TtmlLyrics {
             ?.let { (it.coerceIn(0.0, 1.0) * 255).toLong() } ?: 255L
         return (a shl 24) or (r shl 16) or (g shl 8) or b
     }
+
+    private val WHITESPACE = Regex("\\s+")
 
     private val RGB = Regex(
         """rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([0-9.]+)\s*)?\)""",
